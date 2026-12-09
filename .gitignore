@@ -1,0 +1,19 @@
+# Environment files: keep only safe templates.
+.env
+.env.*
+!.env.example
+
+# Dependencies, builds, Vite caches, and logs.
+node_modules/
+dist/
+build/
+.vite/
+*.log
+
+# Local databases and agent/test workspace state.
+.runtime-test-db/
+.superpowers/
+
+# Operating system files.
+.DS_Store
+Thumbs.db
