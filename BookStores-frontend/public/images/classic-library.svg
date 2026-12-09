@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-label="Kệ sách gỗ cổ điển trong thư viện ấm áp">
+  <defs>
+    <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#d8c4a5"/><stop offset="1" stop-color="#8c6443"/></linearGradient>
+    <linearGradient id="wood" x2="0" y2="1"><stop stop-color="#70472d"/><stop offset="1" stop-color="#38251b"/></linearGradient>
+    <radialGradient id="lamp"><stop stop-color="#f6d79a" stop-opacity=".72"/><stop offset="1" stop-color="#f6d79a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#wall)"/>
+  <ellipse cx="830" cy="370" rx="430" ry="470" fill="url(#lamp)"/>
+  <path d="M0 0h1200v125H0zM0 385h1200v38H0zM0 655h1200v42H0zM0 0h72v900H0zM1125 0h75v900h-75z" fill="url(#wood)"/>
+  <g stroke="#c39a64" stroke-width="9">
+    <path d="M72 125h1053M72 385h1053M72 655h1053"/>
+  </g>
+  <g>
+    <path fill="#6f3025" d="M108 167h78v205h-78z"/><path fill="#b17b47" d="M195 148h96v224h-96z"/><path fill="#2e4038" d="M299 177h67v195h-67z"/><path fill="#7e5839" d="M374 137h104v235H374z"/><path fill="#412b24" d="M486 163h84v209h-84z"/><path fill="#a84d36" d="M578 148h77v224h-77z"/><path fill="#35483f" d="M663 181h99v191h-99z"/><path fill="#835f3d" d="M770 144h74v228h-74z"/><path fill="#5c3025" d="M852 170h105v202H852z"/><path fill="#b18a52" d="M965 138h71v234h-71z"/><path fill="#354138" d="M1044 177h57v195h-57z"/>
+    <path fill="#354138" d="M105 447h92v197h-92z"/><path fill="#8e4632" d="M205 435h66v209h-66z"/><path fill="#b38a54" d="M279 463h106v181H279z"/><path fill="#47302a" d="M393 430h78v214h-78z"/><path fill="#496052" d="M479 450h105v194H479z"/><path fill="#8b613b" d="M592 437h71v207h-71z"/><path fill="#5b3028" d="M671 465h98v179h-98z"/><path fill="#a67848" d="M777 430h77v214h-77z"/><path fill="#344139" d="M862 451h103v193H862z"/><path fill="#984c36" d="M973 438h73v206h-73z"/><path fill="#634631" d="M1053 465h54v179h-54z"/>
+  </g>
+  <rect y="697" width="1200" height="203" fill="#30231b"/><path d="M0 741h1200" stroke="#9d744b" stroke-width="12"/>
+  <g fill="#e6d0a9" opacity=".9"><circle cx="143" cy="90" r="3"/><circle cx="1020" cy="87" r="3"/><circle cx="720" cy="410" r="2"/></g>
+</svg>
