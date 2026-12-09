@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { loginSchema } from './auth.schemas.js'
+
+test('login accepts an email identifier and normalizes its case', () => {
+  assert.deepEqual(loginSchema.parse({ email: 'Admin@Example.com', password: 'secret' }), {
+    identifier: 'admin@example.com',
+    password: 'secret',
+  })
+})
+
+test('login accepts a Vietnamese phone number as the existing email field', () => {
+  assert.deepEqual(loginSchema.parse({ email: '090 1234 567', password: 'secret' }), {
+    identifier: '090 1234 567',
+    password: 'secret',
+  })
+})
+
+test('login rejects an identifier that is neither an email nor a phone number', () => {
+  assert.equal(loginSchema.safeParse({ email: 'not-an-identifier', password: 'secret' }).success, false)
+})
