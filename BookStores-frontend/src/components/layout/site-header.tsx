@@ -105,6 +105,57 @@ export function SiteHeader() {
 
 export function SiteFooter() {
   const settings = usePublicSettings().data
-  const links = [{ to: '/about', label: 'Về chúng tôi' }, { to: '/shipping-policy', label: 'Chính sách vận chuyển' }, { to: '/return-policy', label: 'Chính sách đổi trả' }, { to: '/terms', label: 'Điều khoản dịch vụ' }, { to: '/contact', label: 'Liên hệ' }]
-  return <footer className="mt-24 border-t border-[#3d3026] bg-[#231b15] text-[#f2eadc]"><div className="mx-auto grid max-w-[1440px] gap-9 px-5 py-12 sm:px-8 md:grid-cols-[1fr_auto] md:items-end lg:px-10"><div><Link to="/" className="font-display text-2xl font-semibold tracking-tight text-[#f2eadc]">{settings?.storeName ?? 'Hiệu Sách Văn Chương'}</Link><p className="mt-3 max-w-md text-sm leading-6 text-[#d6c7b2]">Một nơi chốn dành cho những câu chuyện ở lại lâu hơn sau trang cuối.</p><div className="mt-4 grid gap-2 text-xs text-[#d6c7b2]"><a className="w-fit hover:text-[#b07d3b]" href={`tel:${(settings?.hotline ?? '1900 6868').replace(/[^+\d]/g, '')}`}>Hotline: {settings?.hotline ?? '1900 6868'}</a><a className="w-fit hover:text-[#b07d3b]" href={`mailto:${settings?.email ?? 'hotro@hieusachvanchuong.vn'}`}>Email: {settings?.email ?? 'hotro@hieusachvanchuong.vn'}</a><p>Địa chỉ: {settings?.address ?? 'Hà Nội, Việt Nam'}</p></div><p className="mt-6 text-xs text-[#d6c7b2]">© 2025 {settings?.storeName ?? 'Hiệu Sách Văn Chương'}</p></div><div className="flex flex-col gap-6 md:items-end"><section aria-label="Mạng xã hội" className="w-full md:w-auto"><p className="mb-3 text-[10px] font-semibold uppercase tracking-[.18em] text-[#d6c7b2]">Kết nối với chúng tôi</p><div className="flex items-center gap-2">{SOCIAL_LINKS.map((item) => <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label} className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-[#d6c7b2] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#b07d3b] hover:bg-[#9a4608] hover:text-[#fff8f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b07d3b]"><SocialIcon name={item.icon}/></a>)}</div></section><nav aria-label="Liên kết chân trang" className="grid w-full gap-x-7 gap-y-3 text-sm sm:grid-cols-2 md:w-auto md:grid-cols-3">{links.map((link) => <Link key={link.to} to={link.to} className="min-h-8 w-fit text-[#d6c7b2] transition-colors duration-200 hover:text-[#f2eadc] hover:underline hover:underline-offset-4">{link.label}</Link>)}</nav></div></div></footer>
+  const exploreLinks = [
+    { to: '/about', label: 'Về chúng tôi' },
+    { to: '/contact', label: 'Liên hệ' },
+    { to: '/editorial', label: 'Góc biên tập' },
+    { to: '/books', label: 'Tất cả sách' },
+  ]
+  const policyLinks = [
+    { to: '/shipping-policy', label: 'Chính sách vận chuyển' },
+    { to: '/return-policy', label: 'Chính sách đổi trả' },
+    { to: '/terms', label: 'Điều khoản dịch vụ' },
+  ]
+  const footerLinkClass = 'min-h-8 w-fit text-sm text-[#d6c7b2] transition-colors duration-200 hover:text-[#f2eadc] hover:underline hover:underline-offset-4'
+
+  return <footer className="mt-24 border-t border-[#3d3026] bg-[#231b15] text-[#f2eadc]">
+    <div className="mx-auto max-w-7xl px-5 pb-10 pt-12 sm:px-8 lg:px-10">
+      <div className="grid grid-cols-1 gap-10 pb-10 lg:grid-cols-12">
+        <section className="lg:col-span-5" aria-label="Thông tin hiệu sách">
+          <Link to="/" className="font-display text-2xl font-semibold tracking-tight text-[#f2eadc]">{settings?.storeName ?? 'Hiệu Sách Văn Chương'}</Link>
+          <p className="mt-3 max-w-md text-sm leading-6 text-[#d6c7b2]">Một nơi chốn dành cho những câu chuyện ở lại lâu hơn sau trang cuối.</p>
+          <div className="mt-4 grid gap-2 text-xs text-[#d6c7b2]">
+            <a className="w-fit transition-colors hover:text-[#b07d3b]" href={`tel:${(settings?.hotline ?? '1900 6868').replace(/[^+\d]/g, '')}`}>Hotline: {settings?.hotline ?? '1900 6868'}</a>
+            <a className="w-fit transition-colors hover:text-[#b07d3b]" href={`mailto:${settings?.email ?? 'hotro@hieusachvanchuong.vn'}`}>Email: {settings?.email ?? 'hotro@hieusachvanchuong.vn'}</a>
+            <p>Địa chỉ: {settings?.address ?? 'Hà Nội, Việt Nam'}</p>
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 gap-8 sm:grid-cols-3 lg:col-span-7">
+          <nav aria-label="Khám phá">
+            <h2 className="mb-4 text-[10px] font-semibold uppercase tracking-[.18em] text-[#d6c7b2]">Khám phá</h2>
+            <div className="flex flex-col gap-2.5">{exploreLinks.map((link) => <Link key={link.to} to={link.to} className={footerLinkClass}>{link.label}</Link>)}</div>
+          </nav>
+
+          <nav aria-label="Hỗ trợ và chính sách">
+            <h2 className="mb-4 text-[10px] font-semibold uppercase tracking-[.18em] text-[#d6c7b2]">Hỗ trợ &amp; Chính sách</h2>
+            <div className="flex flex-col gap-2.5">{policyLinks.map((link) => <Link key={link.to} to={link.to} className={footerLinkClass}>{link.label}</Link>)}</div>
+          </nav>
+
+          <section aria-label="Mạng xã hội">
+            <h2 className="mb-4 text-[10px] font-semibold uppercase tracking-[.18em] text-[#d6c7b2]">Kết nối với chúng tôi</h2>
+            <div className="flex items-center gap-2">
+              {SOCIAL_LINKS.map((item) => <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label} className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-[#d6c7b2] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#b07d3b] hover:bg-[#9a4608] hover:text-[#fff8f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b07d3b]"><SocialIcon name={item.icon}/></a>)}
+            </div>
+            <p className="mt-4 text-xs leading-5 text-[#d6c7b2]">Giờ mở cửa: 08:00 – 21:00 mỗi ngày</p>
+          </section>
+        </div>
+      </div>
+
+      <div className="flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-center text-xs text-white/60 sm:flex-row sm:text-left">
+        <p>© 2026 {settings?.storeName ?? 'Hiệu Sách Văn Chương'}. Bảo lưu mọi quyền.</p>
+        <p>Sách bản quyền chính hãng · Giao hàng toàn quốc</p>
+      </div>
+    </div>
+  </footer>
 }
