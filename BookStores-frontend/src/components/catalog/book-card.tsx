@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpRight, Heart, ShoppingBag } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { ArrowUpRight, Heart, ShoppingBag, ShoppingCart } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../ui/button'
 import { BookCover } from '../ui/book-cover'
 import type { Book } from '../../types'
 import { effectiveBookPrice, money } from '../../types'
 import { useAddToCart } from '../../features/cart/use-add-to-cart'
+import { useGuestCart } from '../../features/cart/cart-store'
 import { RatingSummary } from './rating-summary'
 import { useAuth } from '../../features/auth/auth-context'
-import { wishlistApi } from '../../features/api'
+import { cartApi, wishlistApi } from '../../features/api'
 import { getApiErrorMessage } from '../../lib/api-client'
 
 export function BookCard({ book }: { book: Book }) {
   const { addAsync, isPending, isError } = useAddToCart()
   const { user } = useAuth()
+  const navigate = useNavigate()
   const client = useQueryClient()
   const [justAdded, setJustAdded] = useState(false)
+  const [isOrdering, setIsOrdering] = useState(false)
   const [actionMessage, setActionMessage] = useState<{ text: string; tone: 'error' | 'info' | 'success'; requiresLogin?: boolean } | null>(null)
   const wishlist = useQuery({ queryKey: ['wishlist'], queryFn: wishlistApi.list, enabled: Boolean(user), retry: false })
   const toggleWishlist = useMutation({
@@ -42,10 +45,40 @@ export function BookCard({ book }: { book: Book }) {
     return () => window.clearTimeout(timeout)
   }, [actionMessage])
 
-  const addToCart = () => {
+  const addToCart = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
     setActionMessage(null)
     setJustAdded(false)
     void addAsync(book).then(() => setJustAdded(true)).catch((error) => setActionMessage({ text: getApiErrorMessage(error, 'Chưa thể thêm sách vào giỏ. Vui lòng thử lại.'), tone: 'error' }))
+  }
+
+  const orderNow = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (book.stock < 1 || isOrdering || isPending) return
+    setActionMessage(null)
+    setIsOrdering(true)
+    try {
+      const quantityLimit = Math.min(book.stock, 50)
+      if (user) {
+        const cart = await cartApi.get()
+        const currentQuantity = cart.items.find((item) => item.bookId === book.id)?.quantity ?? 0
+        const nextQuantity = currentQuantity > 0 ? Math.min(currentQuantity, quantityLimit) : 1
+        const updatedCart = nextQuantity === currentQuantity ? cart : await cartApi.setQuantity(book.id, nextQuantity)
+        client.setQueryData(['cart'], updatedCart)
+      } else {
+        const guestCart = useGuestCart.getState()
+        const currentQuantity = guestCart.items[book.id]?.quantity ?? 0
+        if (currentQuantity === 0) guestCart.add(book, 1)
+        else if (currentQuantity > quantityLimit) guestCart.setQuantity(book.id, quantityLimit)
+      }
+      navigate('/checkout')
+    } catch (error) {
+      setActionMessage({ text: getApiErrorMessage(error, 'Chưa thể chuẩn bị đơn hàng. Vui lòng thử lại.'), tone: 'error' })
+    } finally {
+      setIsOrdering(false)
+    }
   }
 
   const toggleFavorite = () => {
@@ -78,9 +111,14 @@ export function BookCard({ book }: { book: Book }) {
         <button type="button" onClick={toggleFavorite} disabled={toggleWishlist.isPending} aria-label={isSaved ? `Bỏ ${book.title} khỏi yêu thích` : `Thêm ${book.title} vào yêu thích`} aria-pressed={isSaved} className={`grid size-10 shrink-0 place-items-center rounded-full border border-[#d6c7b2] bg-card transition-all duration-200 hover:border-[#9a4608]/50 hover:bg-[#9a4608] hover:text-white active:scale-[0.96] disabled:opacity-50 ${isSaved ? 'border-primary bg-primary text-white' : 'text-muted'}`}><Heart size={17} className={isSaved ? 'fill-current' : ''}/></button>
       </div>
       {actionMessage && <p className={`mt-3 text-xs leading-5 ${actionMessage.tone === 'error' ? 'text-red-800' : actionMessage.tone === 'success' ? 'text-emerald-800' : 'text-[#5c4d3c]'}`} aria-live="polite">{actionMessage.text}{actionMessage.requiresLogin && <> <Link to="/login" className="font-semibold text-[#9a4608] underline underline-offset-2" onClick={() => setActionMessage(null)}>Đăng nhập</Link></>}</p>}
-      <Button variant={justAdded ? 'secondary' : 'outline'} size="small" className={`mt-2.5 min-h-11 w-full rounded-full px-3 text-[11px] transition-all sm:text-xs ${justAdded ? 'border-[#9a4608]/30 bg-[#f7eadf] text-[#7c3605]' : ''}`} disabled={book.stock < 1 || isPending} aria-label={book.stock < 1 ? `${book.title} tạm hết hàng` : `Thêm ${book.title} vào giỏ`} onClick={addToCart}>
-        <ShoppingBag size={15}/><span>{book.stock < 1 ? 'Tạm hết hàng' : isPending ? 'Đang thêm…' : justAdded ? 'Đã thêm ✓' : isError ? 'Thử lại' : 'Thêm vào giỏ'}</span>
-      </Button>
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <Button type="button" variant={justAdded ? 'secondary' : 'outline'} size="small" className={`h-10 min-h-10 w-full rounded-full px-2 text-xs whitespace-nowrap transition-all sm:text-[13px] ${justAdded ? 'border-[#9a4608]/30 bg-[#f7eadf] text-[#7c3605]' : ''}`} disabled={book.stock < 1 || isPending || isOrdering} aria-label={book.stock < 1 ? `${book.title} tạm hết hàng` : `Thêm ${book.title} vào giỏ`} onClick={addToCart}>
+          <ShoppingBag size={14}/><span>{book.stock < 1 ? 'Tạm hết hàng' : isPending ? 'Đang thêm…' : justAdded ? 'Đã thêm ✓' : isError ? 'Thử lại' : 'Thêm giỏ'}</span>
+        </Button>
+        <Button type="button" variant="primary" size="small" className="h-10 min-h-10 w-full rounded-full px-2 text-xs font-medium whitespace-nowrap sm:text-[13px]" disabled={book.stock < 1 || isPending || isOrdering} onClick={orderNow}>
+          <ShoppingCart size={14}/><span>{book.stock < 1 ? 'Tạm hết hàng' : isOrdering ? 'Đang xử lý…' : 'Đặt hàng'}</span>
+        </Button>
+      </div>
     </div>
   </article>
 }
