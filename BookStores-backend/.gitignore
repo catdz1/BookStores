@@ -50,7 +50,7 @@ pnpm-debug.log*
 *.sqlite
 *.sqlite3
 prisma/dev.db
-uploads/
+/uploads/
 .docker-data/
 
 # Local editor and OS files.
