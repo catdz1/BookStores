@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { gsap } from 'gsap'
 import { ArrowRight, BookOpen, ChevronDown, Heart, LogOut, Menu, Search, ShoppingBag, UserRound, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { cartApi, catalogApi, wishlistApi } from '../../features/api'
 import { useAuth } from '../../features/auth/auth-context'
@@ -9,7 +10,22 @@ import { usePublicSettings } from '../../features/use-public-settings'
 
 const navClass = ({ isActive }: { isActive: boolean }) => `relative whitespace-nowrap py-2 text-sm font-medium transition-colors before:absolute before:-bottom-1 before:left-1/2 before:-translate-x-1/2 before:font-display before:text-[8px] before:italic before:text-primary before:content-['◆'] after:absolute after:bottom-0 after:left-1/2 after:h-px after:w-full after:-translate-x-1/2 after:origin-center after:scale-x-0 after:bg-[#b07d3b] after:transition-transform after:duration-300 hover:text-primary hover:after:scale-x-100 ${isActive ? 'font-semibold text-primary before:opacity-100 after:scale-x-100' : 'text-foreground/80 before:opacity-0'}`
 
+const SOCIAL_LINKS = [
+  { label: 'Facebook', href: 'https://www.facebook.com', icon: 'facebook' },
+  { label: 'Instagram', href: 'https://www.instagram.com', icon: 'instagram' },
+  { label: 'TikTok', href: 'https://www.tiktok.com', icon: 'tiktok' },
+  { label: 'YouTube', href: 'https://www.youtube.com', icon: 'youtube' },
+] as const
+
+function SocialIcon({ name }: { name: typeof SOCIAL_LINKS[number]['icon'] }) {
+  if (name === 'facebook') return <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true" focusable="false"><path d="M13.5 21v-8.2h2.8l.4-3.2h-3.2v-2c0-.9.3-1.6 1.6-1.6h1.7V3.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.3H7.3v3.2h2.8V21h3.4Z"/></svg>
+  if (name === 'instagram') return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" focusable="false"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5"/><circle cx="12" cy="12" r="4.1"/><circle cx="17.7" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+  if (name === 'tiktok') return <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true" focusable="false"><path d="M16.2 3h-3.4v12.3a2.8 2.8 0 1 1-2.4-2.8v-3.5a6.3 6.3 0 1 0 5.8 6.3V9.1a8 8 0 0 0 4.3 1.3V7a4.7 4.7 0 0 1-4.3-4Z"/></svg>
+  return <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true" focusable="false"><path d="M23.3 7a3 3 0 0 0-2.1-2.1C19.4 4.4 12 4.4 12 4.4s-7.4 0-9.2.5A3 3 0 0 0 .7 7 31 31 0 0 0 .2 12a31 31 0 0 0 .5 5 3 3 0 0 0 2.1 2.1c1.8.5 9.2.5 9.2.5s7.4 0 9.2-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-5 31 31 0 0 0-.5-5ZM9.6 15.8V8.2l6.3 3.8-6.3 3.8Z"/></svg>
+}
+
 export function SiteHeader() {
+  const marqueeRef = useRef<HTMLDivElement>(null)
   const [search, setSearch] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
@@ -26,10 +42,21 @@ export function SiteHeader() {
   const submitSearch = (event: FormEvent) => { event.preventDefault(); const term = search.trim(); navigate(`/books${term ? `?search=${encodeURIComponent(term)}` : ''}`); setMobileOpen(false) }
   const closeMenus = () => { setMenuOpen(false); setAccountOpen(false); setMobileOpen(false) }
 
+  useEffect(() => {
+    const ctx = gsap.context(() => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      gsap.to('.marquee-item', { xPercent: -100, ease: 'none', duration: 14, repeat: -1 })
+    }, marqueeRef)
+    return () => ctx.revert()
+  }, [])
+
   return <header className="sticky top-0 z-40 border-b border-[#d6c7b2] bg-[#f5ede0]/95 shadow-[0_3px_18px_rgba(35,27,21,.08)] backdrop-blur-md">
-    <div className="flex h-8 items-center justify-center bg-[#231b15] px-3 text-center text-[10px] font-medium tracking-[.12em] text-[#f2eadc] sm:text-xs">
-      <span>{publicSettings?.storeName ?? 'Hiệu Sách Văn Chương'} <span className="mx-1 text-[#b07d3b]">·</span> {publicSettings?.slogan ?? 'Mở trang sách, mở một thế giới.'}</span>
-      {publicSettings && <span className="ml-2 hidden text-[#d6c7b2] sm:inline">· Miễn phí giao hàng từ {new Intl.NumberFormat('vi-VN').format(publicSettings.freeShippingThreshold)}đ</span>}
+    <div role="region" aria-label="Thông báo hiệu sách" tabIndex={0} className="marquee-viewport flex h-8 w-full items-center overflow-hidden bg-[#231b15] px-3 text-[10px] font-medium tracking-[.12em] text-[#f2eadc] outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#b07d3b] sm:text-xs">
+      <div ref={marqueeRef} className="marquee-track flex w-full">
+        {[0, 1].map((copy) => <div key={copy} data-marquee-duplicate={copy === 1 ? 'true' : 'false'} aria-hidden={copy === 1} className="marquee-item flex w-full shrink-0 items-center justify-center whitespace-nowrap">
+          <span>{publicSettings?.storeName ?? 'Hiệu Sách Văn Chương'} <span className="mx-1 text-[#b07d3b]">·</span> {publicSettings?.slogan ?? 'Mở trang sách, mở một thế giới.'} <span className="mx-1 text-[#b07d3b]">·</span> <span className="text-[#d6c7b2]">Miễn phí giao hàng từ {new Intl.NumberFormat('vi-VN').format(publicSettings?.freeShippingThreshold ?? 500_000)}đ</span></span>
+        </div>)}
+      </div>
     </div>
     <div className="mx-auto flex min-h-[78px] max-w-[1440px] items-center gap-2 px-2 sm:gap-4 sm:px-7 lg:px-10">
       <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="grid size-9 shrink-0 place-items-center rounded-full border border-[#d6c7b2] bg-[#faf6ee] text-foreground transition-colors hover:bg-primary hover:text-white sm:size-11 lg:hidden" aria-label={mobileOpen ? 'Đóng điều hướng' : 'Mở điều hướng'} aria-expanded={mobileOpen}>
@@ -79,5 +106,5 @@ export function SiteHeader() {
 export function SiteFooter() {
   const settings = usePublicSettings().data
   const links = [{ to: '/about', label: 'Về chúng tôi' }, { to: '/shipping-policy', label: 'Chính sách vận chuyển' }, { to: '/return-policy', label: 'Chính sách đổi trả' }, { to: '/terms', label: 'Điều khoản dịch vụ' }, { to: '/contact', label: 'Liên hệ' }]
-  return <footer className="mt-24 border-t border-[#3d3026] bg-[#231b15] text-[#f2eadc]"><div className="mx-auto grid max-w-[1440px] gap-9 px-5 py-12 sm:px-8 md:grid-cols-[1fr_auto] md:items-end lg:px-10"><div><Link to="/" className="font-display text-2xl font-semibold tracking-tight text-[#f2eadc]">{settings?.storeName ?? 'Hiệu Sách Văn Chương'}</Link><p className="mt-3 max-w-md text-sm leading-6 text-[#d6c7b2]">Một nơi chốn dành cho những câu chuyện ở lại lâu hơn sau trang cuối.</p><div className="mt-4 grid gap-2 text-xs text-[#d6c7b2]"><a className="w-fit hover:text-[#b07d3b]" href={`tel:${(settings?.hotline ?? '1900 6868').replace(/[^+\d]/g, '')}`}>Hotline: {settings?.hotline ?? '1900 6868'}</a><a className="w-fit hover:text-[#b07d3b]" href={`mailto:${settings?.email ?? 'hotro@hieusachvanchuong.vn'}`}>Email: {settings?.email ?? 'hotro@hieusachvanchuong.vn'}</a><p>Địa chỉ: {settings?.address ?? 'Hà Nội, Việt Nam'}</p></div><p className="mt-6 text-xs text-[#d6c7b2]">© 2025 {settings?.storeName ?? 'Hiệu Sách Văn Chương'}</p></div><nav aria-label="Liên kết chân trang" className="grid gap-x-7 gap-y-3 text-sm sm:grid-cols-2 md:grid-cols-3">{links.map((link) => <Link key={link.to} to={link.to} className="min-h-8 w-fit text-[#d6c7b2] transition-colors duration-200 hover:text-[#f2eadc] hover:underline hover:underline-offset-4">{link.label}</Link>)}</nav></div></footer>
+  return <footer className="mt-24 border-t border-[#3d3026] bg-[#231b15] text-[#f2eadc]"><div className="mx-auto grid max-w-[1440px] gap-9 px-5 py-12 sm:px-8 md:grid-cols-[1fr_auto] md:items-end lg:px-10"><div><Link to="/" className="font-display text-2xl font-semibold tracking-tight text-[#f2eadc]">{settings?.storeName ?? 'Hiệu Sách Văn Chương'}</Link><p className="mt-3 max-w-md text-sm leading-6 text-[#d6c7b2]">Một nơi chốn dành cho những câu chuyện ở lại lâu hơn sau trang cuối.</p><div className="mt-4 grid gap-2 text-xs text-[#d6c7b2]"><a className="w-fit hover:text-[#b07d3b]" href={`tel:${(settings?.hotline ?? '1900 6868').replace(/[^+\d]/g, '')}`}>Hotline: {settings?.hotline ?? '1900 6868'}</a><a className="w-fit hover:text-[#b07d3b]" href={`mailto:${settings?.email ?? 'hotro@hieusachvanchuong.vn'}`}>Email: {settings?.email ?? 'hotro@hieusachvanchuong.vn'}</a><p>Địa chỉ: {settings?.address ?? 'Hà Nội, Việt Nam'}</p></div><p className="mt-6 text-xs text-[#d6c7b2]">© 2025 {settings?.storeName ?? 'Hiệu Sách Văn Chương'}</p></div><div className="flex flex-col gap-6 md:items-end"><section aria-label="Mạng xã hội" className="w-full md:w-auto"><p className="mb-3 text-[10px] font-semibold uppercase tracking-[.18em] text-[#d6c7b2]">Kết nối với chúng tôi</p><div className="flex items-center gap-2">{SOCIAL_LINKS.map((item) => <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label} className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-[#d6c7b2] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#b07d3b] hover:bg-[#9a4608] hover:text-[#fff8f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b07d3b]"><SocialIcon name={item.icon}/></a>)}</div></section><nav aria-label="Liên kết chân trang" className="grid w-full gap-x-7 gap-y-3 text-sm sm:grid-cols-2 md:w-auto md:grid-cols-3">{links.map((link) => <Link key={link.to} to={link.to} className="min-h-8 w-fit text-[#d6c7b2] transition-colors duration-200 hover:text-[#f2eadc] hover:underline hover:underline-offset-4">{link.label}</Link>)}</nav></div></div></footer>
 }
