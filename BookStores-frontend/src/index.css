@@ -108,4 +108,8 @@ main div[class*="inline-flex"][class~="border"][class*="bg-card"] > button { bor
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .marquee-viewport { overflow-x: auto; }
+  .marquee-track { width: max-content; transform: none !important; }
+  .marquee-item { width: max-content; }
+  .marquee-item[data-marquee-duplicate="true"] { display: none; }
 }
