@@ -92,7 +92,7 @@ export type Dashboard = {
   categoryCount: number
   stockSummary: { total: number; active: number; lowStock: number; outOfStock: number }
   period: '7d' | '30d' | 'year'
-  series: Array<{ date: string; revenueVnd: number; orderCount: number }>
+  series: Array<{ date: string; label: string; rangeLabel: string; revenueVnd: number; orderCount: number }>
   lowStockBooks: Array<{ id: string; title: string; author: string; coverUrl: string | null; stock: number; lowStockThreshold: number; category: { id: string; name: string } }>
   recentOrders: Array<{ id: string; orderNumber: string; status: string; totalVnd: number; createdAt: string; recipient: string; user: { fullName: string }; items: Array<{ titleSnapshot: string; quantity: number }> }>
 }
@@ -127,7 +127,7 @@ export const adminApi = {
       monthlyRevenueVnd: z.number(), lowStockThreshold: z.number(), shippingFeeVnd: z.number(), freeShippingThresholdVnd: z.number(), previousMonthRevenueVnd: z.number(), newOrdersCount: z.number(), previousNewOrdersCount: z.number(), pendingOrderCount: z.number(), bookCount: z.number(), customerCount: z.number(),
       newCustomersCount: z.number(), previousNewCustomersCount: z.number(), categoryCount: z.number(),
       stockSummary: z.object({ total: z.number(), active: z.number(), lowStock: z.number(), outOfStock: z.number() }),
-      period: z.enum(['7d', '30d', 'year']), series: z.array(z.object({ date: z.string(), revenueVnd: z.number(), orderCount: z.number() })),
+      period: z.enum(['7d', '30d', 'year']), series: z.array(z.object({ date: z.string(), label: z.string(), rangeLabel: z.string(), revenueVnd: z.number(), orderCount: z.number() })),
       lowStockBooks: z.array(z.object({ id: z.string(), title: z.string(), author: z.string(), coverUrl: z.string().nullable(), stock: z.number(), lowStockThreshold: z.number(), category: z.object({ id: z.string(), name: z.string() }) })),
       recentOrders: z.array(z.object({ id: z.string(), orderNumber: z.string(), status: z.string(), totalVnd: z.number(), createdAt: z.string(), recipient: z.string(), user: z.object({ fullName: z.string() }), items: z.array(z.object({ titleSnapshot: z.string(), quantity: z.number() })) })),
     })).parse(response.data).data
