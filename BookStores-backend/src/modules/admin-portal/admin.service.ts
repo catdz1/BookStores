@@ -12,6 +12,77 @@ import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.s
 import { reserveOrderInventory, restoreOrderInventory } from '../orders/order-inventory.js'
 
 const orderInclude = { items: { include: { book: { select: { isbn: true } } } }, payment: true, user: { select: { id: true, email: true, fullName: true, phone: true } }, notes: { orderBy: { createdAt: 'desc' as const } } }
+const VIETNAM_TIME_ZONE = 'Asia/Ho_Chi_Minh'
+const VIETNAM_UTC_OFFSET_MS = 7 * 60 * 60 * 1000
+type CalendarDate = { year: number; month: number; day: number }
+type DashboardBucket = { date: string; label: string; rangeLabel: string; startKey: string; endKey: string; startAt: Date; endAt: Date }
+
+function vietnamDateParts(value: Date): CalendarDate {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: VIETNAM_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value)
+  const part = (type: 'year' | 'month' | 'day') => Number(parts.find((item) => item.type === type)?.value)
+  return { year: part('year'), month: part('month'), day: part('day') }
+}
+
+function dateKey(value: CalendarDate) {
+  return `${value.year}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`
+}
+
+function addCalendarDays(value: CalendarDate, days: number): CalendarDate {
+  const date = new Date(Date.UTC(value.year, value.month - 1, value.day + days))
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }
+}
+
+function vietnamMidnightUtc(value: CalendarDate) {
+  return new Date(Date.UTC(value.year, value.month - 1, value.day) - VIETNAM_UTC_OFFSET_MS)
+}
+
+function shortVietnamDate(value: CalendarDate) {
+  return new Intl.DateTimeFormat('vi-VN', { timeZone: VIETNAM_TIME_ZONE, day: '2-digit', month: '2-digit' }).format(vietnamMidnightUtc(value))
+}
+
+function dashboardBuckets(period: '7d' | '30d' | 'year', today: CalendarDate): DashboardBucket[] {
+  const makeBucket = (start: CalendarDate, end: CalendarDate, label: string, rangeLabel: string): DashboardBucket => ({
+    date: dateKey(start), label, rangeLabel, startKey: dateKey(start), endKey: dateKey(end), startAt: vietnamMidnightUtc(start), endAt: vietnamMidnightUtc(end),
+  })
+
+  if (period === '7d') {
+    const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay()
+    const monday = addCalendarDays(today, -((weekday + 6) % 7))
+    const labels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN']
+    return labels.map((label, index) => {
+      const start = addCalendarDays(monday, index)
+      const end = addCalendarDays(start, 1)
+      return makeBucket(start, end, label, shortVietnamDate(start))
+    })
+  }
+
+  if (period === '30d') {
+    const daysInMonth = new Date(Date.UTC(today.year, today.month, 0)).getUTCDate()
+    const weekCount = Math.ceil(daysInMonth / 7)
+    return Array.from({ length: weekCount }, (_, index) => {
+      const firstDay = index * 7 + 1
+      const lastDay = Math.min(firstDay + 6, daysInMonth)
+      const start = { year: today.year, month: today.month, day: firstDay }
+      const last = { year: today.year, month: today.month, day: lastDay }
+      const end = addCalendarDays(last, 1)
+      return makeBucket(start, end, `Tuần ${index + 1}`, `${shortVietnamDate(start)} - ${shortVietnamDate(last)}`)
+    })
+  }
+
+  return Array.from({ length: 12 }, (_, index) => {
+    const start = { year: today.year, month: index + 1, day: 1 }
+    const end = index === 11 ? { year: today.year + 1, month: 1, day: 1 } : { year: today.year, month: index + 2, day: 1 }
+    const last = addCalendarDays(end, -1)
+    return makeBucket(start, end, `T${index + 1}`, `${shortVietnamDate(start)} - ${shortVietnamDate(last)}`)
+  })
+}
+
+function ordersByBucket<T extends { placedAt: Date }>(buckets: DashboardBucket[], orders: T[]) {
+  return buckets.map((bucket) => orders.filter((order) => {
+    const key = dateKey(vietnamDateParts(order.placedAt))
+    return key >= bucket.startKey && key < bucket.endKey
+  }))
+}
 
 function configuredLowStockThreshold(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 10
@@ -21,26 +92,29 @@ function configuredLowStockThreshold(value: unknown) {
 
 export async function getDashboard(period: '7d' | '30d' | 'year' = '7d') {
   const now = new Date()
-  const start = new Date(now)
-  if (period === 'year') { start.setMonth(0, 1); start.setHours(0, 0, 0, 0) }
-  else { start.setDate(start.getDate() - (period === '30d' ? 29 : 6)); start.setHours(0, 0, 0, 0) }
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-  const previousWeekStart = new Date(now.getTime() - 14 * 86_400_000)
-  const currentWeekStart = new Date(now.getTime() - 7 * 86_400_000)
+  const today = vietnamDateParts(now)
+  const buckets = dashboardBuckets(period, today)
+  const monthStart = vietnamMidnightUtc({ year: today.year, month: today.month, day: 1 })
+  const previousMonthStart = vietnamMidnightUtc(today.month === 1 ? { year: today.year - 1, month: 12, day: 1 } : { year: today.year, month: today.month - 1, day: 1 })
+  const currentSevenDayStart = vietnamMidnightUtc(addCalendarDays(today, -6))
+  const previousSevenDayStart = vietnamMidnightUtc(addCalendarDays(today, -13))
+  const firstBucket = buckets[0]!
+  const lastBucket = buckets[buckets.length - 1]!
+  const chartStart = firstBucket.startAt
+  const chartEnd = new Date(Math.min(lastBucket.endAt.getTime(), now.getTime()))
   const [monthly, previousMonth, newOrdersCount, previousNewOrdersCount, pendingOrderCount, bookCount, customerCount, newCustomersCount, previousNewCustomersCount, categoryCount, inventory, revenueOrders, orderCounts, lowStockBooks, recentOrders] = await Promise.all([
-    prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.PAID, status: OrderStatus.DELIVERED, placedAt: { gte: monthStart } }, _sum: { totalVnd: true } }),
+    prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.PAID, status: OrderStatus.DELIVERED, placedAt: { gte: monthStart, lte: now } }, _sum: { totalVnd: true } }),
     prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.PAID, status: OrderStatus.DELIVERED, placedAt: { gte: previousMonthStart, lt: monthStart } }, _sum: { totalVnd: true } }),
-    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: currentWeekStart } } }),
-    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: previousWeekStart, lt: currentWeekStart } } }),
+    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: currentSevenDayStart, lte: now } } }),
+    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: previousSevenDayStart, lt: currentSevenDayStart } } }),
     prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] } } }),
     prisma.book.count(), prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
-    prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: currentWeekStart } } }),
-    prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: previousWeekStart, lt: currentWeekStart } } }),
+    prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: currentSevenDayStart, lte: now } } }),
+    prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: previousSevenDayStart, lt: currentSevenDayStart } } }),
     prisma.category.count({ where: { active: true } }),
     prisma.book.findMany({ select: { stock: true, lowStockThreshold: true, status: true, active: true } }),
-    prisma.order.findMany({ where: { placedAt: { gte: start, lte: now }, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID }, select: { placedAt: true, totalVnd: true } }),
-    prisma.order.findMany({ where: { placedAt: { gte: start, lte: now }, status: OrderStatus.DELIVERED }, select: { placedAt: true } }),
+    prisma.order.findMany({ where: { placedAt: { gte: chartStart, lte: chartEnd }, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID }, select: { placedAt: true, totalVnd: true } }),
+    prisma.order.findMany({ where: { placedAt: { gte: chartStart, lte: chartEnd }, status: OrderStatus.DELIVERED }, select: { placedAt: true } }),
     prisma.book.findMany({ where: { status: { not: 'HIDDEN' } }, orderBy: [{ stock: 'asc' }, { updatedAt: 'desc' }], take: 1000, include: { category: { select: { id: true, name: true } } } }),
     prisma.order.findMany({ take: 10, orderBy: { createdAt: 'desc' }, include: orderInclude }),
   ])
@@ -48,15 +122,15 @@ export async function getDashboard(period: '7d' | '30d' | 'year' = '7d') {
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
   const notificationOptions = await getEffectiveMaintenanceSettings()
   const lowStockThreshold = configuredLowStockThreshold(notificationOptions)
-  const bucketCount = period === 'year' ? 12 : period === '30d' ? 30 : 7
-  const series = Array.from({ length: bucketCount }, (_, index) => {
-    const date = new Date(start)
-    if (period === 'year') date.setMonth(start.getMonth() + index)
-    else date.setDate(start.getDate() + index)
-    const key = period === 'year' ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` : date.toISOString().slice(0, 10)
-    const inBucket = (value: Date) => period === 'year' ? value.getFullYear() === date.getFullYear() && value.getMonth() === date.getMonth() : value.toISOString().slice(0, 10) === key
-    return { date: key, revenueVnd: revenueOrders.filter((order) => inBucket(order.placedAt)).reduce((sum, order) => sum + order.totalVnd, 0), orderCount: orderCounts.filter((order) => inBucket(order.placedAt)).length }
-  })
+  const revenueByBucket = ordersByBucket(buckets, revenueOrders)
+  const countsByBucket = ordersByBucket(buckets, orderCounts)
+  const series = buckets.map((bucket, index) => ({
+    date: bucket.date,
+    label: bucket.label,
+    rangeLabel: bucket.rangeLabel,
+    revenueVnd: revenueByBucket[index]!.reduce((sum, order) => sum + order.totalVnd, 0),
+    orderCount: countsByBucket[index]!.length,
+  }))
   const stockSummary = {
     total: inventory.length,
     active: inventory.filter((book) => book.active && book.status === 'ACTIVE').length,
