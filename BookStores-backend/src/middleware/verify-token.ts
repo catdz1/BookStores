@@ -14,13 +14,13 @@ export function getClientApp(req: Request): ClientApp {
     try {
       const normalizedOrigin = new URL(origin).origin
       if (env.CORS_ORIGINS.includes(normalizedOrigin)) {
-        const originApp: ClientApp = new URL(normalizedOrigin).port === '5174' ? 'admin' : 'storefront'
-        return requestedApp === originApp ? requestedApp : originApp
+        if (normalizedOrigin === env.ADMIN_ORIGIN) return 'admin'
+        if (normalizedOrigin === env.STOREFRONT_ORIGIN) return 'storefront'
       }
     } catch { /* fall through to the validated client header or the storefront default */ }
   }
   if (requestedApp === 'admin' || requestedApp === 'storefront') return requestedApp
-  return origin?.includes(':5174') ? 'admin' : 'storefront'
+  return 'storefront'
 }
 
 export function getSessionCookieNames(req: Request) {

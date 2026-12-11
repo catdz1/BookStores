@@ -7,7 +7,9 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1),
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
-  CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:5174'),
+  STOREFRONT_ORIGIN: z.string().url().default('http://localhost:5173'),
+  ADMIN_ORIGIN: z.string().url().default('http://localhost:5174'),
+  CORS_ORIGINS: z.string().default(''),
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must contain at least 32 characters'),
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must contain at least 32 characters').optional(),
   GOOGLE_CLIENT_ID: z.string().optional().or(z.literal('')),
@@ -36,11 +38,20 @@ if (parsed.data.NODE_ENV === 'production' && (!parsed.data.JWT_REFRESH_SECRET ||
   throw new Error('Production requires a distinct JWT_REFRESH_SECRET with at least 32 characters')
 }
 
-const corsOrigins = [...new Set(parsed.data.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean).map((origin) => new URL(origin).origin))]
+const storefrontOrigin = new URL(parsed.data.STOREFRONT_ORIGIN).origin
+const adminOrigin = new URL(parsed.data.ADMIN_ORIGIN).origin
+if (storefrontOrigin === adminOrigin) throw new Error('ADMIN_ORIGIN and STOREFRONT_ORIGIN must be different origins')
+const corsOrigins = [...new Set([
+  storefrontOrigin,
+  adminOrigin,
+  ...parsed.data.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean).map((origin) => new URL(origin).origin),
+])]
 if (corsOrigins.length === 0) throw new Error('CORS_ORIGINS must contain at least one explicit origin')
 
 export const env = {
   ...parsed.data,
+  STOREFRONT_ORIGIN: storefrontOrigin,
+  ADMIN_ORIGIN: adminOrigin,
   CORS_ORIGINS: corsOrigins,
   JWT_REFRESH_SECRET: parsed.data.JWT_REFRESH_SECRET || createHmac('sha256', parsed.data.JWT_ACCESS_SECRET).update('bookstores-refresh-token-v1').digest('hex'),
   GOOGLE_CLIENT_ID: parsed.data.GOOGLE_CLIENT_ID || undefined,
