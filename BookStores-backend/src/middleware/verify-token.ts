@@ -34,7 +34,7 @@ const REFRESH_TTL_MS = 24 * 60 * 60 * 1000
 const REFRESH_TTL_SECONDS = 24 * 60 * 60
 
 function cookieOptions() {
-  return { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' }
+  return { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'lax' as const, path: '/' }
 }
 
 function hashToken(token: string) {

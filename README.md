@@ -41,6 +41,7 @@ Nền tảng thương mại điện tử nhà sách trực tuyến, tổ chức 
 ```text
 BookStores/
 ├── .github/workflows/ci.yml
+├── docker-compose.yml
 ├── BookStores-admin/
 ├── BookStores-backend/
 ├── BookStores-frontend/
@@ -48,6 +49,33 @@ BookStores/
 ```
 
 Mỗi ứng dụng có `package.json`, lockfile và `.env.example` riêng. `.env` cục bộ bị Git bỏ qua; không đưa khóa bí mật hoặc thông tin xác thực vào repository.
+
+## Chạy nhanh toàn bộ hệ thống bằng Docker
+
+Cài Docker Desktop, mở Docker Engine rồi chạy duy nhất lệnh sau tại thư mục gốc `BookStores`:
+
+```powershell
+docker compose up --build -d
+```
+
+Compose tự khởi chạy PostgreSQL, chạy migration và dữ liệu seed ở Backend, rồi phục vụ hai giao diện bằng Nginx. Lần đầu có thể mất vài phút để tải image và build.
+Hãy dừng các dịch vụ local đang chiếm cổng `5432`, `4000`, `5173` hoặc `5174` trước khi chạy Compose.
+
+| Ứng dụng | Địa chỉ |
+| --- | --- |
+| Cửa hàng Storefront | http://localhost:5173 |
+| Cổng Admin | http://localhost:5174 |
+| Backend API health check | http://localhost:4000/api/v1/health |
+
+Tài khoản Admin local mặc định: **`admin@example.com`** / **`BookStoresAdmin!2026`**. Đây là thông tin demo dùng riêng cho máy local; hãy đổi trước khi đưa hệ thống ra môi trường công khai. Google OAuth, PayOS, Cloudinary và Resend chưa được cấu hình mặc định; có thể thêm giá trị vào file `.env` ở thư mục gốc trước khi chạy Compose.
+
+```powershell
+docker compose down
+```
+
+Lệnh trên dừng các container nhưng giữ dữ liệu PostgreSQL trong volume `postgres_data`. Chỉ dùng `docker compose down -v` nếu muốn xóa toàn bộ database local.
+
+Compose đặt `COOKIE_SECURE=false` để HttpOnly cookie hoạt động trên localhost HTTP. Khi triển khai sau HTTPS, đặt `COOKIE_SECURE=true`, thay hai JWT secret và mật khẩu bootstrap bằng giá trị riêng. Các tên biến JWT theo cấu hình Backend là `JWT_ACCESS_SECRET` và `JWT_REFRESH_SECRET`.
 
 ## Chạy local
 

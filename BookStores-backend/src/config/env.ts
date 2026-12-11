@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1),
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
@@ -50,6 +51,7 @@ if (corsOrigins.length === 0) throw new Error('CORS_ORIGINS must contain at leas
 
 export const env = {
   ...parsed.data,
+  COOKIE_SECURE: parsed.data.COOKIE_SECURE === undefined ? parsed.data.NODE_ENV === 'production' : parsed.data.COOKIE_SECURE === 'true',
   STOREFRONT_ORIGIN: storefrontOrigin,
   ADMIN_ORIGIN: adminOrigin,
   CORS_ORIGINS: corsOrigins,
