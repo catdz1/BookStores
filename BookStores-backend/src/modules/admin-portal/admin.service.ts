@@ -9,6 +9,7 @@ import { createPayosLink, getPayosClient } from '../../services/payos.service.js
 import { slugify } from '../catalog/catalog.service.js'
 import { customerTier } from './admin.schemas.js'
 import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.service.js'
+import { reserveOrderInventory, restoreOrderInventory } from '../orders/order-inventory.js'
 
 const orderInclude = { items: { include: { book: { select: { isbn: true } } } }, payment: true, user: { select: { id: true, email: true, fullName: true, phone: true } }, notes: { orderBy: { createdAt: 'desc' as const } } }
 
@@ -30,9 +31,9 @@ export async function getDashboard(period: '7d' | '30d' | 'year' = '7d') {
   const [monthly, previousMonth, newOrdersCount, previousNewOrdersCount, pendingOrderCount, bookCount, customerCount, newCustomersCount, previousNewCustomersCount, categoryCount, inventory, revenueOrders, orderCounts, lowStockBooks, recentOrders] = await Promise.all([
     prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.PAID, status: OrderStatus.DELIVERED, placedAt: { gte: monthStart } }, _sum: { totalVnd: true } }),
     prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.PAID, status: OrderStatus.DELIVERED, placedAt: { gte: previousMonthStart, lt: monthStart } }, _sum: { totalVnd: true } }),
-    prisma.order.count({ where: { status: OrderStatus.DELIVERED, createdAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } } }),
-    prisma.order.count({ where: { status: OrderStatus.DELIVERED, createdAt: { gte: previousWeekStart, lt: currentWeekStart } } }),
-    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT, OrderStatus.PROCESSING] } } }),
+    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: currentWeekStart } } }),
+    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] }, createdAt: { gte: previousWeekStart, lt: currentWeekStart } } }),
+    prisma.order.count({ where: { status: { in: [OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT] } } }),
     prisma.book.count(), prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
     prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: currentWeekStart } } }),
     prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt: { gte: previousWeekStart, lt: currentWeekStart } } }),
@@ -156,7 +157,7 @@ export async function getAdminOrder(id: string) {
 }
 
 export async function updateAdminShipment(id: string, input: { carrierName?: string | null; trackingCode?: string | null }) {
-  if (!await prisma.order.findUnique({ where: { id }, select: { id: true } })) throw new HttpError(404, 'KhÃ´ng tÃ¬m tháº¥y Ä‘Æ¡n hÃ ng.', 'ORDER_NOT_FOUND')
+  if (!await prisma.order.findUnique({ where: { id }, select: { id: true } })) throw new HttpError(404, 'Không tìm thấy đơn hàng.', 'ORDER_NOT_FOUND')
   return prisma.order.update({ where: { id }, data: { carrierName: input.carrierName || null, trackingCode: input.trackingCode || null }, include: orderInclude })
 }
 
@@ -166,10 +167,10 @@ export async function createAdminOrder(input: {
 }) {
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
-  if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'PhÆ°Æ¡ng thá»©c COD Ä‘ang táº¡m ngÆ°ng.', 'PAYMENT_METHOD_DISABLED')
+  if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'Phương thức COD đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
   const payosEnabled = typeof paymentOptions.payosEnabled === 'boolean' ? paymentOptions.payosEnabled : typeof paymentOptions.vietQrEnabled === 'boolean' ? paymentOptions.vietQrEnabled : hasPayosConfig()
-  if (input.paymentMethod === PaymentMethod.PAYOS && !payosEnabled) throw new HttpError(409, 'PhÆ°Æ¡ng thá»©c PayOS / VietQR Ä‘ang táº¡m ngÆ°ng.', 'PAYMENT_METHOD_DISABLED')
-  if (input.paymentMethod === PaymentMethod.PAYOS && !hasPayosConfig()) throw new HttpError(503, 'Thanh toÃ¡n PayOS chÆ°a Ä‘Æ°á»£c cáº¥u hÃ¬nh.', 'PAYOS_NOT_CONFIGURED')
+  if (input.paymentMethod === PaymentMethod.PAYOS && !payosEnabled) throw new HttpError(409, 'Phương thức PayOS / VietQR đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
+  if (input.paymentMethod === PaymentMethod.PAYOS && !hasPayosConfig()) throw new HttpError(503, 'Thanh toán PayOS chưa được cấu hình.', 'PAYOS_NOT_CONFIGURED')
   const expiresAt = new Date(Date.now() + 15 * 60_000)
   const makeOrderNumber = () => `BS-${Date.now().toString().slice(-8)}-${randomInt(100, 999)}`
   const makePaymentCode = () => randomInt(1_000_000_000, 9_999_999_999)
@@ -177,9 +178,9 @@ export async function createAdminOrder(input: {
   try {
     order = await prisma.$transaction(async (tx) => {
       const user = await tx.user.findFirst({ where: { id: input.userId, role: UserRole.CUSTOMER, isActive: true }, select: { id: true, email: true, fullName: true } })
-      if (!user) throw new HttpError(400, 'KhÃ¡ch hÃ ng khÃ´ng tá»“n táº¡i hoáº·c Ä‘ang bá»‹ khÃ³a.', 'INVALID_CUSTOMER')
+      if (!user) throw new HttpError(400, 'Khách hàng không tồn tại hoặc đang bị khóa.', 'INVALID_CUSTOMER')
       const books = await tx.book.findMany({ where: { id: { in: input.items.map((item) => item.bookId) }, active: true, status: 'ACTIVE' } })
-      if (books.length !== input.items.length) throw new HttpError(409, 'Má»™t hoáº·c nhiá»u cuá»‘n sÃ¡ch khÃ´ng cÃ²n Ä‘Æ°á»£c kinh doanh.', 'BOOK_UNAVAILABLE')
+      if (books.length !== input.items.length) throw new HttpError(409, 'Một hoặc nhiều cuốn sách không còn được kinh doanh.', 'BOOK_UNAVAILABLE')
       const byId = new Map(books.map((book) => [book.id, book]))
       const requestedByBook = new Map<string, number>()
       for (const item of input.items) requestedByBook.set(item.bookId, (requestedByBook.get(item.bookId) ?? 0) + item.quantity)
@@ -187,11 +188,12 @@ export async function createAdminOrder(input: {
         const book = byId.get(bookId)!
         if (book.stock < quantity) throw new HttpError(409, 'Không đủ tồn kho cho sách: ' + book.title + '. Còn ' + book.stock + ' cuốn.', 'INSUFFICIENT_STOCK')
       }
+      await reserveOrderInventory(tx, input.items.map((item) => ({ bookId: item.bookId, quantity: item.quantity, titleSnapshot: byId.get(item.bookId)?.title ?? 'Sách' })))
       const subtotalVnd = input.items.reduce((sum, item) => {
         const book = byId.get(item.bookId)!
         return sum + effectiveBookPrice(book) * item.quantity
       }, 0)
-      if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0) throw new HttpError(400, 'Tá»•ng tiá»n Ä‘Æ¡n hÃ ng khÃ´ng há»£p lá»‡.', 'INVALID_ORDER_TOTAL')
+      if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
       const totalVnd = subtotalVnd + shippingVnd
       return tx.order.create({
@@ -199,6 +201,7 @@ export async function createAdminOrder(input: {
           orderNumber: makeOrderNumber(), userId: user.id,
           status: input.paymentMethod === PaymentMethod.PAYOS ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
           paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd,
+          inventoryReservedAt: new Date(),
           recipient: input.recipient, phone: input.phone, province: input.province, district: input.district, ward: input.ward, street: input.street,
           customerNote: input.customerNote || null,
           items: { create: input.items.map((item) => { const book = byId.get(item.bookId)!; return { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: effectiveBookPrice(book), quantity: item.quantity } }) },
@@ -209,7 +212,7 @@ export async function createAdminOrder(input: {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   } catch (error) {
     if (error instanceof HttpError) throw error
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Kho sÃ¡ch vá»«a Ä‘Æ°á»£c cáº­p nháº­t bá»Ÿi giao dá»‹ch khÃ¡c. Vui lÃ²ng táº£i láº¡i vÃ  thá»­ láº¡i.', 'ORDER_INVENTORY_CONFLICT')
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Kho sách vừa được cập nhật bởi giao dịch khác. Vui lòng tải lại và thử lại.', 'ORDER_INVENTORY_CONFLICT')
     throw error
   }
 
@@ -228,10 +231,12 @@ export async function createAdminOrder(input: {
       await prisma.$transaction(async (tx) => {
         const current = await tx.order.findUnique({ where: { id: order.id }, include: { items: true, payment: true } })
         if (!current || current.status !== OrderStatus.PENDING_PAYMENT) return
-        await tx.order.update({ where: { id: current.id }, data: { status: OrderStatus.CANCELLED, paymentStatus: PaymentStatus.FAILED, cancelledAt: new Date() } })
+        const cancelled = await tx.order.updateMany({ where: { id: current.id, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, paymentStatus: PaymentStatus.FAILED, cancelledAt: new Date() } })
+        if (cancelled.count !== 1) return
+        if (current.inventoryReservedAt) await restoreOrderInventory(tx, current.items)
         if (current.payment) await tx.payment.update({ where: { id: current.payment.id }, data: { status: PaymentStatus.FAILED } })
       })
-      throw new HttpError(502, 'KhÃ´ng thá»ƒ táº¡o liÃªn káº¿t PayOS. HÃ£y thá»­ láº¡i hoáº·c chá»n COD.', 'PAYOS_CREATE_FAILED')
+      throw new HttpError(502, 'Không thể tạo liên kết PayOS. Hãy thử lại hoặc chọn COD.', 'PAYOS_CREATE_FAILED')
     }
   }
   return order
@@ -254,7 +259,7 @@ export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' 
   const summary = {
     totalCustomers: users.length,
     newCustomersThisMonth: users.filter((user) => user.createdAt >= monthStart).length,
-    loyalCustomers: mapped.filter((customer) => customer.tier === 'VIP' || customer.tier === 'ThÃ¢n thiáº¿t').length,
+    loyalCustomers: mapped.filter((customer) => customer.tier === 'VIP' || customer.tier === 'Thân thiết').length,
     averageOrderValueVnd: paidOrderValues.length ? Math.round(paidOrderValues.reduce((sum, order) => sum + order.totalVnd, 0) / paidOrderValues.length) : 0,
   }
   const search = query.q?.toLocaleLowerCase('vi-VN')
@@ -262,9 +267,9 @@ export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' 
   if (query.segment === 'blocked') filtered = filtered.filter((customer) => !customer.isActive)
   else {
     filtered = filtered.filter((customer) => customer.isActive)
-    if (query.segment === 'loyal') filtered = filtered.filter((customer) => customer.tier === 'VIP' || customer.tier === 'ThÃ¢n thiáº¿t')
+    if (query.segment === 'loyal') filtered = filtered.filter((customer) => customer.tier === 'VIP' || customer.tier === 'Thân thiết')
     if (query.segment === 'new') filtered = filtered.filter((customer) => customer.orderCount === 0)
-    if (query.segment === 'potential') filtered = filtered.filter((customer) => customer.orderCount > 0 && customer.tier === 'ThÃ nh viÃªn')
+    if (query.segment === 'potential') filtered = filtered.filter((customer) => customer.orderCount > 0 && customer.tier === 'Thành viên')
   }
   filtered.sort(query.sort === 'spending_desc' ? (a, b) => b.totalSpentVnd - a.totalSpentVnd : query.sort === 'orders_desc' ? (a, b) => b.orderCount - a.orderCount : (a, b) => b.createdAt.getTime() - a.createdAt.getTime())
   const total = filtered.length
@@ -273,7 +278,7 @@ export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' 
 
 export async function getAdminCustomer(id: string) {
   const user = await prisma.user.findFirst({ where: { id, role: UserRole.CUSTOMER }, select: { id: true, email: true, fullName: true, phone: true, isActive: true, createdAt: true } })
-  if (!user) throw new HttpError(404, 'KhÃ´ng tÃ¬m tháº¥y khÃ¡ch hÃ ng.', 'CUSTOMER_NOT_FOUND')
+  if (!user) throw new HttpError(404, 'Không tìm thấy khách hàng.', 'CUSTOMER_NOT_FOUND')
   const orders = await prisma.order.findMany({ where: { userId: id }, include: orderInclude, orderBy: { createdAt: 'desc' }, take: 50 })
   const validOrders = orders.filter((order) => order.status !== OrderStatus.CANCELLED)
   const totalSpentVnd = validOrders.filter((order) => order.paymentStatus === PaymentStatus.PAID).reduce((sum, order) => sum + order.totalVnd, 0)
@@ -282,19 +287,19 @@ export async function getAdminCustomer(id: string) {
 
 export async function createAdminCustomer(input: { fullName: string; email: string; phone?: string | null; password: string }) {
   const existing = await prisma.user.findUnique({ where: { email: input.email.toLowerCase() }, select: { id: true } })
-  if (existing) throw new HttpError(409, 'Email nÃ y Ä‘Ã£ Ä‘Æ°á»£c Ä‘Äƒng kÃ½.', 'EMAIL_EXISTS')
+  if (existing) throw new HttpError(409, 'Email này đã được đăng ký.', 'EMAIL_EXISTS')
   const passwordHash = await bcrypt.hash(input.password, 12)
   try {
     return await prisma.user.create({ data: { fullName: input.fullName, email: input.email.toLowerCase(), phone: input.phone || null, passwordHash }, select: { id: true, fullName: true, email: true, phone: true, isActive: true, createdAt: true } })
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new HttpError(409, 'Email hoáº·c sá»‘ Ä‘iá»‡n thoáº¡i Ä‘Ã£ Ä‘Æ°á»£c sá»­ dá»¥ng.', 'CUSTOMER_ALREADY_EXISTS')
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new HttpError(409, 'Email hoặc số điện thoại đã được sử dụng.', 'CUSTOMER_ALREADY_EXISTS')
     throw error
   }
 }
 
 export async function updateAdminCustomer(id: string, input: { fullName: string; phone?: string | null }) {
   const existing = await prisma.user.findFirst({ where: { id, role: UserRole.CUSTOMER }, select: { id: true } })
-  if (!existing) throw new HttpError(404, 'KhÃ´ng tÃ¬m tháº¥y khÃ¡ch hÃ ng.', 'CUSTOMER_NOT_FOUND')
+  if (!existing) throw new HttpError(404, 'Không tìm thấy khách hàng.', 'CUSTOMER_NOT_FOUND')
   return prisma.user.update({ where: { id }, data: { fullName: input.fullName, phone: input.phone || null }, select: { id: true, fullName: true, email: true, phone: true, isActive: true } })
 }
 
@@ -327,14 +332,14 @@ export async function saveAdminSettings(settings: Record<string, unknown>) {
 
 export async function changeAdminPassword(userId: string, currentPassword: string, newPassword: string) {
   const user = await prisma.user.findFirst({ where: { id: userId, role: UserRole.ADMIN }, select: { id: true, passwordHash: true } })
-  if (!user) throw new HttpError(404, 'KhÃ´ng tÃ¬m tháº¥y tÃ i khoáº£n quáº£n trá»‹.', 'ADMIN_NOT_FOUND')
-  if (!user.passwordHash || !await bcrypt.compare(currentPassword, user.passwordHash)) throw new HttpError(400, 'Máº­t kháº©u hiá»‡n táº¡i khÃ´ng chÃ­nh xÃ¡c.', 'INVALID_CURRENT_PASSWORD')
+  if (!user) throw new HttpError(404, 'Không tìm thấy tài khoản quản trị.', 'ADMIN_NOT_FOUND')
+  if (!user.passwordHash || !await bcrypt.compare(currentPassword, user.passwordHash)) throw new HttpError(400, 'Mật khẩu hiện tại không chính xác.', 'INVALID_CURRENT_PASSWORD')
   await prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(newPassword, 12) } })
 }
 
 export async function setAdminCustomerStatus(id: string, isActive: boolean) {
   const existing = await prisma.user.findFirst({ where: { id, role: UserRole.CUSTOMER }, select: { id: true } })
-  if (!existing) throw new HttpError(404, 'KhÃ´ng tÃ¬m tháº¥y khÃ¡ch hÃ ng.', 'CUSTOMER_NOT_FOUND')
+  if (!existing) throw new HttpError(404, 'Không tìm thấy khách hàng.', 'CUSTOMER_NOT_FOUND')
   return prisma.user.update({ where: { id }, data: { isActive }, select: { id: true, email: true, fullName: true, isActive: true } })
 }
 

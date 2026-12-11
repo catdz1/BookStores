@@ -61,7 +61,7 @@ export const adminController = {
     const id = routeParam(req, 'id')
     const category = await prisma.category.findUnique({ where: { id }, include: { _count: { select: { books: true } } } })
     if (!category) throw new HttpError(404, 'Không tìm thấy thể loại.', 'CATEGORY_NOT_FOUND')
-    if (category._count.books) throw new HttpError(409, 'Thá»ƒ loáº¡i Ä‘ang cÃ³ sÃ¡ch vÃ  khÃ´ng thá»ƒ xÃ³a an toÃ n.', 'CATEGORY_HAS_BOOKS')
+    if (category._count.books) throw new HttpError(409, 'Thể loại đang có sách và không thể xóa an toàn.', 'CATEGORY_HAS_BOOKS')
     await prisma.category.delete({ where: { id } }); res.json({ success: true, data: { deleted: true } })
   }) satisfies RequestHandler,
   categoryDetail: (async (req, res) => {
