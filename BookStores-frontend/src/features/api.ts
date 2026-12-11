@@ -75,6 +75,7 @@ export const authApi = {
   },
   forgotPassword: (email: string) => apiClient.post('/auth/password-reset', { email }),
   resetPassword: (token: string, password: string) => apiClient.put('/auth/password-reset', { token, password }),
+  changePassword: (input: { currentPassword: string; newPassword: string; confirmPassword: string }) => apiClient.patch('/auth/change-password', input),
 }
 
 export const cartApi = {
