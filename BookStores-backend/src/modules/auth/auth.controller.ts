@@ -7,7 +7,7 @@ import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
 import { sendPasswordResetEmail } from '../../services/resend.service.js'
 import { clearSessionCookies, createSession, getClientApp, getSessionCookieNames, publicUser, refreshSession, revokeSession } from '../../middleware/verify-token.js'
-import { googleSchema, loginSchema, registerSchema, resetPasswordSchema, resetRequestSchema } from './auth.schemas.js'
+import { changePasswordSchema, googleSchema, loginSchema, registerSchema, resetPasswordSchema, resetRequestSchema } from './auth.schemas.js'
 
 const googleClient = new OAuth2Client()
 
@@ -101,5 +101,17 @@ export const authController = {
     ])
     clearSessionCookies(req, res)
     res.json({ success: true, data: { reset: true } })
+  }) satisfies RequestHandler,
+
+  changePassword: (async (req, res) => {
+    const input = changePasswordSchema.parse(req.body)
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, passwordHash: true } })
+    if (!user) throw new HttpError(404, 'Không tìm thấy tài khoản.', 'USER_NOT_FOUND')
+    if (!user.passwordHash) throw new HttpError(400, 'Tài khoản đăng nhập bằng Google chưa thiết lập mật khẩu.', 'PASSWORD_NOT_SET')
+    if (!await bcrypt.compare(input.currentPassword, user.passwordHash)) throw new HttpError(400, 'Mật khẩu hiện tại không chính xác.', 'INVALID_CURRENT_PASSWORD')
+
+    const passwordHash = await bcrypt.hash(input.newPassword, 12)
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash } })
+    res.json({ success: true, data: { changed: true }, message: 'Mật khẩu đã được cập nhật.' })
   }) satisfies RequestHandler,
 }

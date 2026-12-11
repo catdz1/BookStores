@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { authController } from './auth.controller.js'
+import { verifyToken } from '../../middleware/verify-token.js'
 
 const router = Router()
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false, message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều lần thử. Vui lòng chờ trước khi thử lại.' } })
@@ -14,5 +15,6 @@ router.post('/refresh', refreshLimiter, authController.refresh)
 router.post('/logout', authController.logout)
 router.post('/password-reset', resetLimiter, authController.requestPasswordReset)
 router.put('/password-reset', resetLimiter, authController.resetPassword)
+router.patch('/change-password', verifyToken, authController.changePassword)
 
 export default router
