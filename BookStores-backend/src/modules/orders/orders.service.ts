@@ -7,6 +7,7 @@ import { sendOrderEmail } from '../../services/resend.service.js'
 import { calculateDiscount } from '../promotions/promotions.service.js'
 import { effectiveBookPrice } from '../../lib/book-pricing.js'
 import { createPayosLink, getPayosClient } from '../../services/payos.service.js'
+import { reserveOrderInventory, restoreOrderInventory } from './order-inventory.js'
 import type { checkoutSchema } from './orders.schemas.js'
 import type { z } from 'zod'
 
@@ -23,7 +24,7 @@ function paymentOrderCode() {
 export async function createOrder(userId: string, input: CheckoutInput) {
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
-  if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'PhÆ°Æ¡ng thá»©c COD Ä‘ang táº¡m ngÆ°ng.', 'PAYMENT_METHOD_DISABLED')
+  if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'Phương thức COD đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
   const payosEnabled = typeof paymentOptions.payosEnabled === 'boolean' ? paymentOptions.payosEnabled : typeof paymentOptions.vietQrEnabled === 'boolean' ? paymentOptions.vietQrEnabled : hasPayosConfig()
   if (input.paymentMethod === PaymentMethod.PAYOS && !payosEnabled) throw new HttpError(409, 'Phương thức PayOS / VietQR đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
   if (input.paymentMethod === PaymentMethod.PAYOS && !hasPayosConfig()) throw new HttpError(503, 'Thanh toán PayOS chưa được cấu hình. Hãy chọn COD hoặc cấu hình PayOS.', 'PAYOS_NOT_CONFIGURED')
@@ -40,6 +41,7 @@ export async function createOrder(userId: string, input: CheckoutInput) {
       for (const item of activeItems) {
         if (item.book.stock < item.quantity) throw new HttpError(409, `Chỉ còn ${item.book.stock} cuốn “${item.book.title}” trong kho.`, 'INSUFFICIENT_STOCK')
       }
+      await reserveOrderInventory(tx, activeItems.map(({ book, quantity }) => ({ bookId: book.id, titleSnapshot: book.title, quantity })))
       const subtotalVnd = activeItems.reduce((sum, item) => sum + item.quantity * effectiveBookPrice(item.book), 0)
       if (subtotalVnd <= 0 || !Number.isSafeInteger(subtotalVnd)) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
 
@@ -66,6 +68,7 @@ export async function createOrder(userId: string, input: CheckoutInput) {
         data: {
           orderNumber: orderNumber(), userId, promotionId, status: paymentMethod === PaymentMethod.PAYOS ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
           paymentMethod, subtotalVnd, discountVnd, shippingVnd, totalVnd,
+          inventoryReservedAt: new Date(),
           recipient: input.recipient, phone: input.phone, province: input.province, district: input.district, ward: input.ward, street: input.street,
           customerNote: input.customerNote || null,
           items: { create: activeItems.map(({ book, quantity }) => ({ bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: effectiveBookPrice(book), quantity })) },
@@ -138,7 +141,9 @@ async function releaseOrderInventory(orderId: string, paymentStatus = PaymentSta
   await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true } })
     if (!order || order.status !== OrderStatus.PENDING_PAYMENT) return
-    await tx.order.update({ where: { id: order.id }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus } })
+    const cancelled = await tx.order.updateMany({ where: { id: order.id, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus } })
+    if (cancelled.count !== 1) return
+    if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
     if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: paymentStatus } })
   })
 }
@@ -148,7 +153,9 @@ export async function cancelOrder(userId: string, orderId: string) {
     const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: { items: true, payment: true } })
     if (!order) throw new HttpError(404, 'Không tìm thấy đơn hàng.', 'ORDER_NOT_FOUND')
     if (!(new Set<OrderStatus>([OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT])).has(order.status) || order.paymentStatus === PaymentStatus.PAID) throw new HttpError(409, 'Đơn hàng đã được xử lý và không thể hủy trực tuyến.', 'ORDER_NOT_CANCELLABLE')
-    await tx.order.update({ where: { id: order.id }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: order.paymentMethod === PaymentMethod.PAYOS ? PaymentStatus.FAILED : order.paymentStatus } })
+    const cancelled = await tx.order.updateMany({ where: { id: order.id, status: order.status, paymentStatus: { not: PaymentStatus.PAID } }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: order.paymentMethod === PaymentMethod.PAYOS ? PaymentStatus.FAILED : order.paymentStatus } })
+    if (cancelled.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật và không thể hủy trực tuyến.', 'ORDER_NOT_CANCELLABLE')
+    if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
     if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: order.paymentMethod === PaymentMethod.PAYOS ? PaymentStatus.FAILED : order.paymentStatus } })
     return order
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
@@ -189,23 +196,11 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
     if (!allowedTransitions[existing.status].includes(nextStatus)) throw new HttpError(409, 'Trạng thái đơn hàng không thể chuyển theo bước này.', 'INVALID_ORDER_TRANSITION')
     if (nextStatus === OrderStatus.CANCELLED && existing.paymentStatus === PaymentStatus.PAID) throw new HttpError(409, 'Đơn đã thanh toán cần xử lý hoàn tiền trước khi hủy.', 'REFUND_REQUIRED')
 
-    if (nextStatus === OrderStatus.DELIVERED) {
-      for (const item of existing.items) {
-        if (!item.bookId) throw new HttpError(409, `Sách “${item.titleSnapshot}” không còn trong hệ thống, không thể xác nhận đã giao.`, 'BOOK_UNAVAILABLE')
-        const book = await tx.book.findUnique({ where: { id: item.bookId }, select: { id: true, title: true, stock: true } })
-        if (!book || book.stock < item.quantity) {
-          throw new HttpError(409, `Sách “${book?.title ?? item.titleSnapshot}” không đủ tồn kho để xác nhận đã giao (cần ${item.quantity}, còn ${book?.stock ?? 0}).`, 'INSUFFICIENT_STOCK')
-        }
-        const deducted = await tx.book.updateMany({
-          where: { id: book.id, stock: { gte: item.quantity } },
-          data: { stock: { decrement: item.quantity }, ...(book.stock === item.quantity ? { status: 'OUT_OF_STOCK' } : {}) },
-        })
-        if (deducted.count !== 1) throw new HttpError(409, `Sách “${book.title}” vừa hết hàng hoặc không đủ tồn kho để xác nhận đã giao.`, 'INSUFFICIENT_STOCK')
-      }
-    }
-
-    const order = await tx.order.update({ where: { id: orderId }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date() } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: new Date() } : {}) }, include: { items: true, payment: true } })
+    const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date() } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: new Date() } : {}) } })
+    if (changed.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'ORDER_STATUS_CONFLICT')
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true } })
     if (nextStatus === OrderStatus.CANCELLED) {
+      if (existing.inventoryReservedAt) await restoreOrderInventory(tx, existing.items)
       if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.FAILED } })
       if (reason?.trim() && actorName) await tx.orderNote.create({ data: { orderId, authorName: actorName, content: `Lý do hủy đơn: ${reason.trim()}` } })
     }
@@ -265,7 +260,9 @@ export async function markOrderPaymentFailed(orderId: string, reference: string,
     if (!order?.payment) throw new HttpError(404, 'Không tìm thấy giao dịch.', 'PAYMENT_NOT_FOUND')
     await tx.paymentEvent.create({ data: { paymentId: order.payment.id, providerEventId: eventId, payload } })
     if (order.status === OrderStatus.PENDING_PAYMENT && order.paymentStatus !== PaymentStatus.PAID) {
-      await tx.order.update({ where: { id: order.id }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: PaymentStatus.FAILED } })
+      const cancelled = await tx.order.updateMany({ where: { id: order.id, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: PaymentStatus.FAILED } })
+      if (cancelled.count !== 1) return
+      if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
       await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.FAILED, providerRef: reference, lastWebhookAt: new Date() } })
     }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
