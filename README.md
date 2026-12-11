@@ -26,13 +26,14 @@ Nền tảng thương mại điện tử nhà sách trực tuyến, tổ chức 
 
 - Dashboard, quản lý sách/tồn kho, đơn hàng, khách hàng, thể loại, bài viết biên tập và cấu hình cửa hàng.
 - Hỗ trợ điều chỉnh trạng thái đơn, ghi chú nội bộ, thông tin giao hàng và ngưỡng cảnh báo tồn kho.
+- Doanh thu và tổng đơn hoàn thành chỉ tính đơn `DELIVERED`; đơn `PENDING` được theo dõi riêng để xử lý.
 - Đặt lịch tự động bật chế độ bảo trì; quản trị viên vẫn có thể truy cập để tắt bảo trì.
 
 ### Bảo mật và đồng bộ
 
 - Access Token ngắn hạn và Refresh Token, lưu bằng HttpOnly Session Cookie; phiên Storefront và Admin được phân tách.
 - Middleware xác thực và phân quyền Admin trên API quản trị.
-- Kiểm tra tồn kho khi đặt đơn, trừ kho khi đơn được giao hoàn thành và hoàn kho theo trạng thái hủy phù hợp.
+- Giữ tồn kho trong transaction khi tạo đơn để tránh bán vượt số lượng; hoàn kho trong transaction khi hủy đơn hợp lệ.
 - Lịch bảo trì được backend kích hoạt khi đến hạn; storefront tự làm mới trạng thái mà không cần tải lại trang.
 
 ## Cấu trúc monorepo
