@@ -14,6 +14,10 @@ export const usersController = {
 
   updateProfile: (async (req, res) => {
     const input = profileSchema.parse(req.body)
+    if (input.phone) {
+      const duplicate = await prisma.user.findFirst({ where: { phone: input.phone, id: { not: req.user!.id } }, select: { id: true } })
+      if (duplicate) throw new HttpError(409, 'Số điện thoại này đã được tài khoản khác sử dụng.', 'PHONE_EXISTS')
+    }
     const user = await prisma.user.update({ where: { id: req.user!.id }, data: input, select: { id: true, email: true, fullName: true, phone: true, role: true } })
     res.json({ success: true, data: { user } })
   }) satisfies RequestHandler,

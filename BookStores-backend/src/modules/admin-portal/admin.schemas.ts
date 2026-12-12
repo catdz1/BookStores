@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { OrderStatus, PaymentMethod } from '../../generated/prisma/client.js'
+import { isVietnamesePhone, normalizeVietnamesePhone } from '../../lib/vietnam-phone.js'
 
 const optionalText = (max: number) => z.string().trim().max(max).optional().nullable()
 const nonnegativeInt = z.number().int().min(0).max(1_000_000)
@@ -32,8 +33,9 @@ export const orderListQuerySchema = z.object({
 
 export const customerQuerySchema = z.object({ q: z.string().trim().max(100).optional(), segment: z.enum(['loyal', 'new', 'potential', 'blocked']).optional(), sort: z.enum(['spending_desc', 'orders_desc', 'newest']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
 const bcryptPassword = z.string().min(10).max(64).refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Mật khẩu vượt quá độ dài an toàn của bcrypt.')
-export const customerCreateSchema = z.object({ fullName: z.string().trim().min(2).max(120), email: z.string().trim().email().max(254), phone: z.string().trim().min(8).max(20).optional().nullable(), password: bcryptPassword })
-export const customerUpdateSchema = z.object({ fullName: z.string().trim().min(2).max(120), phone: z.string().trim().min(8).max(20).optional().nullable() })
+const optionalVnPhone = z.string().trim().max(24).transform(normalizeVietnamesePhone).refine(isVietnamesePhone, 'Số điện thoại Việt Nam không hợp lệ.')
+export const customerCreateSchema = z.object({ fullName: z.string().trim().min(2).max(120), email: z.string().trim().email().max(254), phone: optionalVnPhone.optional().nullable(), password: bcryptPassword })
+export const customerUpdateSchema = z.object({ fullName: z.string().trim().min(2).max(120), phone: optionalVnPhone.optional().nullable() })
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(64).refine((value) => Buffer.byteLength(value, 'utf8') <= 72), newPassword: bcryptPassword })
 export const statusInputSchema = z.object({ status: z.nativeEnum(OrderStatus), reason: z.string().trim().max(1000).optional() })
 export const shipmentInputSchema = z.object({ carrierName: z.string().trim().max(100).optional().nullable(), trackingCode: z.string().trim().max(120).optional().nullable() })
@@ -43,13 +45,13 @@ export const adminOrderSchema = z.object({
   userId: z.string().min(1),
   paymentMethod: z.nativeEnum(PaymentMethod),
   recipient: z.string().trim().min(2).max(120),
-  phone: z.string().trim().min(8).max(20),
+  phone: z.string().trim().max(24).transform(normalizeVietnamesePhone).refine(isVietnamesePhone, 'Số điện thoại Việt Nam không hợp lệ.'),
   province: z.string().trim().min(1).max(100),
   district: z.string().trim().min(1).max(100),
   ward: z.string().trim().min(1).max(100),
   street: z.string().trim().min(3).max(200),
   customerNote: z.string().trim().max(1000).optional().nullable(),
-  items: z.array(z.object({ bookId: z.string().min(1), quantity: z.number().int().min(1).max(1000) })).min(1).max(50),
+  items: z.array(z.object({ bookId: z.string().min(1), quantity: z.number().int().min(1).max(99) })).min(1).max(50),
 }).superRefine((input, ctx) => {
   if (new Set(input.items.map((item) => item.bookId)).size !== input.items.length) ctx.addIssue({ code: 'custom', path: ['items'], message: 'Mỗi đầu sách chỉ được xuất hiện một lần.' })
 })

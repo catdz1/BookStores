@@ -21,6 +21,11 @@ function paymentOrderCode() {
   return randomInt(1_000_000_000, 9_999_999_999)
 }
 
+async function releasePromotionUsage(tx: Prisma.TransactionClient, promotionId: string | null) {
+  if (!promotionId) return
+  await tx.promotion.updateMany({ where: { id: promotionId, usageCount: { gt: 0 } }, data: { usageCount: { decrement: 1 } } })
+}
+
 export async function createOrder(userId: string, input: CheckoutInput) {
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
@@ -43,7 +48,7 @@ export async function createOrder(userId: string, input: CheckoutInput) {
       }
       await reserveOrderInventory(tx, activeItems.map(({ book, quantity }) => ({ bookId: book.id, titleSnapshot: book.title, quantity })))
       const subtotalVnd = activeItems.reduce((sum, item) => sum + item.quantity * effectiveBookPrice(item.book), 0)
-      if (subtotalVnd <= 0 || !Number.isSafeInteger(subtotalVnd)) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
+      if (subtotalVnd <= 0 || !Number.isSafeInteger(subtotalVnd) || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng vượt giới hạn lưu trữ hợp lệ.', 'INVALID_ORDER_TOTAL')
 
       let promotionId: string | undefined
       let discountVnd = 0
@@ -62,6 +67,7 @@ export async function createOrder(userId: string, input: CheckoutInput) {
 
       const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
       const totalVnd = subtotalVnd - discountVnd + shippingVnd
+      if (totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng vượt giới hạn lưu trữ hợp lệ.', 'INVALID_ORDER_TOTAL')
       if (!Number.isSafeInteger(totalVnd) || totalVnd <= 0) throw new HttpError(400, 'Tổng thanh toán không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const paymentMethod = input.paymentMethod
       const created = await tx.order.create({
@@ -123,6 +129,7 @@ export async function getCheckoutQuote(userId: string, promotionCode?: string | 
     if (item.quantity > item.book.stock) throw new HttpError(409, `Chỉ còn ${item.book.stock} cuốn “${item.book.title}” trong kho.`, 'INSUFFICIENT_STOCK')
   }
   const subtotalVnd = cart.items.reduce((sum, item) => sum + item.quantity * effectiveBookPrice(item.book), 0)
+  if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng vượt giới hạn lưu trữ hợp lệ.', 'INVALID_ORDER_TOTAL')
   let promotion: { id: string; code: string } | null = null
   let discountVnd = 0
   if (promotionCode?.trim()) {
@@ -134,7 +141,9 @@ export async function getCheckoutQuote(userId: string, promotionCode?: string | 
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
   const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
-  return { subtotalVnd, discountVnd, shippingVnd, totalVnd: subtotalVnd - discountVnd + shippingVnd, promotion }
+  const totalVnd = subtotalVnd - discountVnd + shippingVnd
+  if (totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng vượt giới hạn lưu trữ hợp lệ.', 'INVALID_ORDER_TOTAL')
+  return { subtotalVnd, discountVnd, shippingVnd, totalVnd, promotion }
 }
 
 async function releaseOrderInventory(orderId: string, paymentStatus = PaymentStatus.FAILED) {
@@ -144,6 +153,7 @@ async function releaseOrderInventory(orderId: string, paymentStatus = PaymentSta
     const cancelled = await tx.order.updateMany({ where: { id: order.id, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus } })
     if (cancelled.count !== 1) return
     if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
+    await releasePromotionUsage(tx, order.promotionId)
     if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: paymentStatus } })
   })
 }
@@ -156,6 +166,7 @@ export async function cancelOrder(userId: string, orderId: string) {
     const cancelled = await tx.order.updateMany({ where: { id: order.id, status: order.status, paymentStatus: { not: PaymentStatus.PAID } }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: order.paymentMethod === PaymentMethod.PAYOS ? PaymentStatus.FAILED : order.paymentStatus } })
     if (cancelled.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật và không thể hủy trực tuyến.', 'ORDER_NOT_CANCELLABLE')
     if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
+    await releasePromotionUsage(tx, order.promotionId)
     if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: order.paymentMethod === PaymentMethod.PAYOS ? PaymentStatus.FAILED : order.paymentStatus } })
     return order
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
@@ -196,15 +207,18 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
     if (!allowedTransitions[existing.status].includes(nextStatus)) throw new HttpError(409, 'Trạng thái đơn hàng không thể chuyển theo bước này.', 'INVALID_ORDER_TRANSITION')
     if (nextStatus === OrderStatus.CANCELLED && existing.paymentStatus === PaymentStatus.PAID) throw new HttpError(409, 'Đơn đã thanh toán cần xử lý hoàn tiền trước khi hủy.', 'REFUND_REQUIRED')
 
-    const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date() } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: new Date() } : {}) } })
+    const deliveredAt = existing.paidAt ?? new Date()
+    const cancellationPaymentStatus = existing.paymentMethod === PaymentMethod.PAYOS && existing.paymentStatus !== PaymentStatus.PAID ? PaymentStatus.FAILED : existing.paymentStatus
+    const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date(), paymentStatus: cancellationPaymentStatus } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: deliveredAt } : {}) } })
     if (changed.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'ORDER_STATUS_CONFLICT')
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true } })
     if (nextStatus === OrderStatus.CANCELLED) {
       if (existing.inventoryReservedAt) await restoreOrderInventory(tx, existing.items)
-      if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.FAILED } })
+      await releasePromotionUsage(tx, existing.promotionId)
+      if (order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: cancellationPaymentStatus } })
       if (reason?.trim() && actorName) await tx.orderNote.create({ data: { orderId, authorName: actorName, content: `Lý do hủy đơn: ${reason.trim()}` } })
     }
-    if (nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD && order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.PAID, paidAt: new Date() } })
+    if (nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD && order.payment) await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.PAID, paidAt: order.payment.paidAt ?? deliveredAt } })
     return order
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch((error: unknown) => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
@@ -263,6 +277,7 @@ export async function markOrderPaymentFailed(orderId: string, reference: string,
       const cancelled = await tx.order.updateMany({ where: { id: order.id, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, cancelledAt: new Date(), paymentStatus: PaymentStatus.FAILED } })
       if (cancelled.count !== 1) return
       if (order.inventoryReservedAt) await restoreOrderInventory(tx, order.items)
+      await releasePromotionUsage(tx, order.promotionId)
       await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.FAILED, providerRef: reference, lastWebhookAt: new Date() } })
     }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })

@@ -92,7 +92,8 @@ export function BookFormPage() {
       publishedYear: values.publishedYear === '' ? null : Number(values.publishedYear), pageCount: values.pageCount === '' ? null : Number(values.pageCount),
       format: values.format, language: values.language, description: values.description, priceVnd, salePrice, compareAtVnd: isEdit ? bookQuery.data?.compareAtVnd ?? null : null,
       sku: values.sku || null, stock: Number(values.stock), lowStockThreshold: Number(values.lowStockThreshold), coverUrl: values.coverUrl || null,
-      cloudinaryId: values.cloudinaryId || null, galleryImages: values.galleryImages, categoryId: values.categoryId,
+      cloudinaryId: isEdit && values.coverUrl !== (bookQuery.data?.coverUrl ?? '') && values.cloudinaryId === (bookQuery.data?.cloudinaryId ?? '') ? null : values.cloudinaryId || null,
+      galleryImages: values.galleryImages, categoryId: values.categoryId,
       featuredTags: values.featuredTags, featured: values.featuredTags.length > 0, status: finalStatus, active: finalStatus !== 'HIDDEN',
     }
     saveMutation.mutate(payload)

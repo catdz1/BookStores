@@ -80,7 +80,7 @@ const editorial = [
 async function main() {
   const categoryIds = new Map<string, string>()
   for (const category of categories) {
-    const row = await prisma.category.upsert({ where: { slug: category.slug }, update: { ...category, active: true }, create: category, select: { id: true } })
+    const row = await prisma.category.upsert({ where: { slug: category.slug }, update: {}, create: category, select: { id: true } })
     categoryIds.set(category.slug, row.id)
   }
   const bookRows = new Map<string, { id: string; title: string; author: string; coverUrl: string; priceVnd: number }>()
@@ -90,7 +90,7 @@ async function main() {
     const coverUrl = 'https://covers.openlibrary.org/b/isbn/' + isbn + '-L.jpg'
     const row = await prisma.book.upsert({
       where: { slug },
-      update: { categoryId, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description, coverUrl, active: true, featured: false },
+      update: {},
       create: { categoryId, slug, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description, coverUrl },
       select: { id: true, slug: true, title: true, author: true, coverUrl: true, priceVnd: true },
     })
@@ -98,7 +98,7 @@ async function main() {
   }
   const readerRows = new Map<string, { id: string; fullName: string }>()
   for (const reader of readers) {
-    const row = await prisma.user.upsert({ where: { email: reader.email }, update: { fullName: reader.fullName, role: UserRole.CUSTOMER, isActive: true }, create: { ...reader, role: UserRole.CUSTOMER }, select: { id: true, email: true, fullName: true } })
+    const row = await prisma.user.upsert({ where: { email: reader.email }, update: {}, create: { ...reader, role: UserRole.CUSTOMER }, select: { id: true, email: true, fullName: true } })
     readerRows.set(row.email, { id: row.id, fullName: row.fullName })
   }
   for (const [index, [slug, readerIndex, rating, comment]] of reviews.entries()) {
@@ -108,7 +108,7 @@ async function main() {
     const orderNumber = 'LIT-DEMO-' + String(index + 1).padStart(3, '0')
     await prisma.order.upsert({
       where: { orderNumber },
-      update: { status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID },
+      update: {},
       create: {
         orderNumber, userId: reader.id, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID,
         paymentMethod: PaymentMethod.COD, subtotalVnd: book.priceVnd, shippingVnd: 0, totalVnd: book.priceVnd,
@@ -116,15 +116,15 @@ async function main() {
         items: { create: { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: book.priceVnd, quantity: 1 } },
       },
     })
-    await prisma.review.upsert({ where: { bookId_userId: { bookId: book.id, userId: reader.id } }, update: { rating, comment }, create: { bookId: book.id, userId: reader.id, rating, comment } })
+    await prisma.review.upsert({ where: { bookId_userId: { bookId: book.id, userId: reader.id } }, update: {}, create: { bookId: book.id, userId: reader.id, rating, comment } })
   }
-  for (const post of editorial) await prisma.editorialPost.upsert({ where: { slug: post.slug }, update: post, create: post })
+  for (const post of editorial) await prisma.editorialPost.upsert({ where: { slug: post.slug }, update: {}, create: post })
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase()
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD
   if (email && password) {
     if (password.length < 12) throw new Error('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters.')
     const passwordHash = await bcrypt.hash(password, 12)
-    await prisma.user.upsert({ where: { email }, update: { role: UserRole.ADMIN, passwordHash, isActive: true }, create: { email, fullName: 'BookStores Admin', passwordHash, role: UserRole.ADMIN } })
+    await prisma.user.upsert({ where: { email }, update: {}, create: { email, fullName: 'BookStores Admin', passwordHash, role: UserRole.ADMIN } })
     console.info('Seeded admin account for ' + email)
   } else console.info('Skipped admin bootstrap. Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD to create it.')
   console.info('Seeded ' + categories.length + ' categories, ' + books.length + ' books, ' + reviews.length + ' reviews, and ' + editorial.length + ' editorial posts.')

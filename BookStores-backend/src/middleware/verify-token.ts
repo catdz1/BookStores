@@ -121,7 +121,7 @@ export const verifyToken: RequestHandler = async (req, _res, next) => {
       include: { user: { select: { id: true, email: true, role: true, fullName: true, isActive: true } } },
     })
     if (!session || session.revokedAt || session.expiresAt <= new Date() || session.userId !== decoded.sub || !session.user.isActive) throw new HttpError(401, 'Phiên đăng nhập không còn hiệu lực.', 'UNAUTHENTICATED')
-    req.user = { id: session.user.id, email: session.user.email, role: session.user.role, fullName: session.user.fullName }
+    req.user = { id: session.user.id, email: session.user.email, role: session.user.role, fullName: session.user.fullName, sessionId: session.id }
     next()
   } catch (error) {
     if (error instanceof HttpError) return next(error)

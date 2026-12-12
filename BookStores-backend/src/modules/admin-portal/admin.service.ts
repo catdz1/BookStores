@@ -267,9 +267,10 @@ export async function createAdminOrder(input: {
         const book = byId.get(item.bookId)!
         return sum + effectiveBookPrice(book) * item.quantity
       }, 0)
-      if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
+      if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0 || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
       const totalVnd = subtotalVnd + shippingVnd
+      if (!Number.isSafeInteger(totalVnd) || totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       return tx.order.create({
         data: {
           orderNumber: makeOrderNumber(), userId: user.id,
@@ -404,11 +405,15 @@ export async function saveAdminSettings(settings: Record<string, unknown>) {
   return getAdminSettings()
 }
 
-export async function changeAdminPassword(userId: string, currentPassword: string, newPassword: string) {
+export async function changeAdminPassword(userId: string, currentPassword: string, newPassword: string, currentSessionId?: string) {
   const user = await prisma.user.findFirst({ where: { id: userId, role: UserRole.ADMIN }, select: { id: true, passwordHash: true } })
   if (!user) throw new HttpError(404, 'Không tìm thấy tài khoản quản trị.', 'ADMIN_NOT_FOUND')
   if (!user.passwordHash || !await bcrypt.compare(currentPassword, user.passwordHash)) throw new HttpError(400, 'Mật khẩu hiện tại không chính xác.', 'INVALID_CURRENT_PASSWORD')
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(newPassword, 12) } })
+  const now = new Date()
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(newPassword, 12) } }),
+    prisma.authSession.updateMany({ where: { userId, revokedAt: null, ...(currentSessionId ? { id: { not: currentSessionId } } : {}) }, data: { revokedAt: now } }),
+  ])
 }
 
 export async function setAdminCustomerStatus(id: string, isActive: boolean) {

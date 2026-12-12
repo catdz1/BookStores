@@ -4,17 +4,17 @@ import { describe, it } from 'node:test'
 import { URL } from 'node:url'
 
 const storefront = readFileSync(new URL('../src/pages/storefront.tsx', import.meta.url), 'utf8')
-const admin = readFileSync(new URL('../src/pages/admin.tsx', import.meta.url), 'utf8')
+const adminBooks = readFileSync(new URL('../../BookStores-admin/src/pages/books-page.tsx', import.meta.url), 'utf8')
+const adminBookForm = readFileSync(new URL('../../BookStores-admin/src/pages/book-form-page.tsx', import.meta.url), 'utf8')
 
 describe('Vietnamese storefront copy', () => {
-  it('keeps readable bestseller labels and errors', () => {
+  it('keeps readable bestseller labels and navigation', () => {
     assert.ok(storefront.includes('Sách bán chạy nhất'))
-    assert.ok(storefront.includes('Không tải được danh sách sách bán chạy.'))
+    assert.ok(storefront.includes('Khám phá thêm'))
   })
 
-  it('keeps readable admin review and contact labels', () => {
-    assert.ok(admin.includes('Đánh giá khách hàng'))
-    assert.ok(admin.includes('Xóa bình luận'))
-    assert.ok(admin.includes('Tin nhắn liên hệ'))
+  it('keeps readable admin catalog actions', () => {
+    assert.ok(adminBooks.includes('Quản lý Sách'))
+    assert.ok(adminBookForm.includes('Thêm sách mới'))
   })
 })
