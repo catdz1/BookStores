@@ -78,47 +78,53 @@ const editorial = [
 ]
 
 async function main() {
-  const categoryIds = new Map<string, string>()
-  for (const category of categories) {
-    const row = await prisma.category.upsert({ where: { slug: category.slug }, update: {}, create: category, select: { id: true } })
-    categoryIds.set(category.slug, row.id)
+  const existingBookCount = await prisma.book.count()
+  if (existingBookCount === 0) {
+    const categoryIds = new Map<string, string>()
+    for (const category of categories) {
+      const row = await prisma.category.upsert({ where: { slug: category.slug }, update: {}, create: category, select: { id: true } })
+      categoryIds.set(category.slug, row.id)
+    }
+    const bookRows = new Map<string, { id: string; title: string; author: string; coverUrl: string; priceVnd: number }>()
+    for (const [category, slug, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description] of books) {
+      const categoryId = categoryIds.get(category)
+      if (!categoryId) throw new Error('Missing category ' + category)
+      const coverUrl = 'https://covers.openlibrary.org/b/isbn/' + isbn + '-L.jpg'
+      const row = await prisma.book.upsert({
+        where: { slug },
+        update: {},
+        create: { categoryId, slug, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description, coverUrl },
+        select: { id: true, slug: true, title: true, author: true, coverUrl: true, priceVnd: true },
+      })
+      bookRows.set(slug, { id: row.id, title: row.title, author: row.author, coverUrl: row.coverUrl!, priceVnd: row.priceVnd })
+    }
+    const readerRows = new Map<string, { id: string; fullName: string }>()
+    for (const reader of readers) {
+      const row = await prisma.user.upsert({ where: { email: reader.email }, update: {}, create: { ...reader, role: UserRole.CUSTOMER }, select: { id: true, email: true, fullName: true } })
+      readerRows.set(row.email, { id: row.id, fullName: row.fullName })
+    }
+    for (const [index, [slug, readerIndex, rating, comment]] of reviews.entries()) {
+      const book = bookRows.get(slug)
+      const reader = readerRows.get(readers[readerIndex]!.email)
+      if (!book || !reader) throw new Error('Missing sample review relation for ' + slug)
+      const orderNumber = 'LIT-DEMO-' + String(index + 1).padStart(3, '0')
+      await prisma.order.upsert({
+        where: { orderNumber },
+        update: {},
+        create: {
+          orderNumber, userId: reader.id, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID,
+          paymentMethod: PaymentMethod.COD, subtotalVnd: book.priceVnd, shippingVnd: 0, totalVnd: book.priceVnd,
+          recipient: reader.fullName, phone: '0900000000', province: 'Hà Nội', district: 'Ba Đình', ward: 'Điện Biên', street: '1 Phố Sách',
+          items: { create: { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: book.priceVnd, quantity: 1 } },
+        },
+      })
+      await prisma.review.upsert({ where: { bookId_userId: { bookId: book.id, userId: reader.id } }, update: {}, create: { bookId: book.id, userId: reader.id, rating, comment } })
+    }
+    for (const post of editorial) await prisma.editorialPost.upsert({ where: { slug: post.slug }, update: {}, create: post })
+    console.info('Seeded ' + categories.length + ' categories, ' + books.length + ' books, ' + reviews.length + ' reviews, and ' + editorial.length + ' editorial posts.')
+  } else {
+    console.info('Existing catalog found; skipped demo categories, books, readers, reviews, orders, and editorial posts.')
   }
-  const bookRows = new Map<string, { id: string; title: string; author: string; coverUrl: string; priceVnd: number }>()
-  for (const [category, slug, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description] of books) {
-    const categoryId = categoryIds.get(category)
-    if (!categoryId) throw new Error('Missing category ' + category)
-    const coverUrl = 'https://covers.openlibrary.org/b/isbn/' + isbn + '-L.jpg'
-    const row = await prisma.book.upsert({
-      where: { slug },
-      update: {},
-      create: { categoryId, slug, title, author, publisher, isbn, publishedYear, language, format, priceVnd, stock, description, coverUrl },
-      select: { id: true, slug: true, title: true, author: true, coverUrl: true, priceVnd: true },
-    })
-    bookRows.set(slug, { id: row.id, title: row.title, author: row.author, coverUrl: row.coverUrl!, priceVnd: row.priceVnd })
-  }
-  const readerRows = new Map<string, { id: string; fullName: string }>()
-  for (const reader of readers) {
-    const row = await prisma.user.upsert({ where: { email: reader.email }, update: {}, create: { ...reader, role: UserRole.CUSTOMER }, select: { id: true, email: true, fullName: true } })
-    readerRows.set(row.email, { id: row.id, fullName: row.fullName })
-  }
-  for (const [index, [slug, readerIndex, rating, comment]] of reviews.entries()) {
-    const book = bookRows.get(slug)
-    const reader = readerRows.get(readers[readerIndex]!.email)
-    if (!book || !reader) throw new Error('Missing sample review relation for ' + slug)
-    const orderNumber = 'LIT-DEMO-' + String(index + 1).padStart(3, '0')
-    await prisma.order.upsert({
-      where: { orderNumber },
-      update: {},
-      create: {
-        orderNumber, userId: reader.id, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.PAID,
-        paymentMethod: PaymentMethod.COD, subtotalVnd: book.priceVnd, shippingVnd: 0, totalVnd: book.priceVnd,
-        recipient: reader.fullName, phone: '0900000000', province: 'Hà Nội', district: 'Ba Đình', ward: 'Điện Biên', street: '1 Phố Sách',
-        items: { create: { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: book.priceVnd, quantity: 1 } },
-      },
-    })
-    await prisma.review.upsert({ where: { bookId_userId: { bookId: book.id, userId: reader.id } }, update: {}, create: { bookId: book.id, userId: reader.id, rating, comment } })
-  }
-  for (const post of editorial) await prisma.editorialPost.upsert({ where: { slug: post.slug }, update: {}, create: post })
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase()
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD
   if (email && password) {
@@ -127,7 +133,6 @@ async function main() {
     await prisma.user.upsert({ where: { email }, update: {}, create: { email, fullName: 'BookStores Admin', passwordHash, role: UserRole.ADMIN } })
     console.info('Seeded admin account for ' + email)
   } else console.info('Skipped admin bootstrap. Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD to create it.')
-  console.info('Seeded ' + categories.length + ' categories, ' + books.length + ' books, ' + reviews.length + ' reviews, and ' + editorial.length + ' editorial posts.')
 }
 main().catch((error) => { console.error(error); process.exitCode = 1 }).finally(async () => { await prisma.$disconnect() })
 

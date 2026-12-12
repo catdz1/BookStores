@@ -233,6 +233,22 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
   return updated
 }
 
+export async function recordCodCollection(orderId: string) {
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
+    if (!order) throw new HttpError(404, 'Không tìm thấy đơn hàng.', 'ORDER_NOT_FOUND')
+    if (order.paymentStatus === PaymentStatus.PAID) return order
+    if (order.paymentMethod !== PaymentMethod.COD || order.status !== OrderStatus.DELIVERED) throw new HttpError(409, 'Chỉ ghi nhận COD sau khi đơn đã giao thành công.', 'COD_NOT_COLLECTABLE')
+
+    const paidAt = order.paidAt ?? new Date()
+    const marked = await tx.order.updateMany({ where: { id: order.id, paymentStatus: { not: PaymentStatus.PAID } }, data: { paymentStatus: PaymentStatus.PAID, paidAt } })
+    if (marked.count !== 1) return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
+
+    await tx.payment.updateMany({ where: { orderId: order.id }, data: { status: PaymentStatus.PAID, paidAt: order.payment?.paidAt ?? paidAt } })
+    return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
+  })
+}
+
 export async function expirePendingPayments() {
   const candidates = await prisma.order.findMany({ where: { status: OrderStatus.PENDING_PAYMENT, paymentStatus: PaymentStatus.UNPAID, payment: { is: { expiresAt: { lte: new Date() }, providerOrderCode: { not: null } } } }, include: { items: true, payment: true }, take: 100 })
   for (const order of candidates) {

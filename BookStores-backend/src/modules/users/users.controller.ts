@@ -4,6 +4,7 @@ import { HttpError } from '../../lib/http-error.js'
 import { addressSchema, profileSchema } from './users.schemas.js'
 import { routeParam } from '../../lib/route-param.js'
 import { UserRole } from '../../generated/prisma/client.js'
+import { Prisma } from '../../generated/prisma/client.js'
 import { z } from 'zod'
 
 export const usersController = {
@@ -18,7 +19,13 @@ export const usersController = {
       const duplicate = await prisma.user.findFirst({ where: { phone: input.phone, id: { not: req.user!.id } }, select: { id: true } })
       if (duplicate) throw new HttpError(409, 'Số điện thoại này đã được tài khoản khác sử dụng.', 'PHONE_EXISTS')
     }
-    const user = await prisma.user.update({ where: { id: req.user!.id }, data: input, select: { id: true, email: true, fullName: true, phone: true, role: true } })
+    let user
+    try {
+      user = await prisma.user.update({ where: { id: req.user!.id }, data: input, select: { id: true, email: true, fullName: true, phone: true, role: true } })
+    } catch (error) {
+      if (input.phone && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new HttpError(409, 'Số điện thoại này đã được tài khoản khác sử dụng.', 'PHONE_EXISTS')
+      throw error
+    }
     res.json({ success: true, data: { user } })
   }) satisfies RequestHandler,
 

@@ -375,7 +375,12 @@ export async function createAdminCustomer(input: { fullName: string; email: stri
 export async function updateAdminCustomer(id: string, input: { fullName: string; phone?: string | null }) {
   const existing = await prisma.user.findFirst({ where: { id, role: UserRole.CUSTOMER }, select: { id: true } })
   if (!existing) throw new HttpError(404, 'Không tìm thấy khách hàng.', 'CUSTOMER_NOT_FOUND')
-  return prisma.user.update({ where: { id }, data: { fullName: input.fullName, phone: input.phone || null }, select: { id: true, fullName: true, email: true, phone: true, isActive: true } })
+  try {
+    return await prisma.user.update({ where: { id }, data: { fullName: input.fullName, phone: input.phone || null }, select: { id: true, fullName: true, email: true, phone: true, isActive: true } })
+  } catch (error) {
+    if (input.phone && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new HttpError(409, 'Số điện thoại này đã được tài khoản khác sử dụng.', 'PHONE_EXISTS')
+    throw error
+  }
 }
 
 export async function getAdminSettings() {

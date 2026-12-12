@@ -1,5 +1,6 @@
 import { Resend } from 'resend'
 import { env } from '../config/env.js'
+import { HttpError } from '../lib/http-error.js'
 
 function client() {
   if (!env.RESEND_API_KEY) return null
@@ -9,6 +10,7 @@ function client() {
 export async function sendPasswordResetEmail(email: string, fullName: string, token: string) {
   const resend = client()
   if (!resend) {
+    if (env.NODE_ENV === 'production') throw new HttpError(503, 'Dịch vụ gửi email chưa được cấu hình.', 'EMAIL_NOT_CONFIGURED')
     console.info(`Password reset requested for ${email}, but RESEND_API_KEY is not configured.`)
     return
   }

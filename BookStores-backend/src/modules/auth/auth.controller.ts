@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import { env } from '../../config/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
+import { Prisma } from '../../generated/prisma/client.js'
 import { sendPasswordResetEmail } from '../../services/resend.service.js'
 import { clearSessionCookies, createSession, getClientApp, getSessionCookieNames, publicUser, refreshSession, revokeSession } from '../../middleware/verify-token.js'
 import { changePasswordSchema, googleSchema, loginSchema, registerSchema, resetPasswordSchema, resetRequestSchema } from './auth.schemas.js'
@@ -21,7 +22,18 @@ export const authController = {
     ])
     if (existing) throw new HttpError(409, 'Email này đã được đăng ký.', 'EMAIL_EXISTS')
     if (phoneOwner) throw new HttpError(409, 'Số điện thoại này đã được đăng ký.', 'PHONE_EXISTS')
-    const user = await prisma.user.create({ data: { email: input.email, fullName: input.fullName, phone: input.phone ?? null, passwordHash: await bcrypt.hash(input.password, 12) } })
+    let user
+    try {
+      user = await prisma.user.create({ data: { email: input.email, fullName: input.fullName, phone: input.phone ?? null, passwordHash: await bcrypt.hash(input.password, 12) } })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const target = error.meta?.target
+        const fields = Array.isArray(target) ? target : [String(target ?? '')]
+        if (fields.some((field) => field.toLowerCase().includes('phone'))) throw new HttpError(409, 'Số điện thoại này đã được đăng ký.', 'PHONE_EXISTS')
+        if (fields.some((field) => field.toLowerCase().includes('email'))) throw new HttpError(409, 'Email này đã được đăng ký.', 'EMAIL_EXISTS')
+      }
+      throw error
+    }
     await createSession(req, res, user.id)
     res.status(201).json({ success: true, data: { user: publicUser(user) } })
   }) satisfies RequestHandler,
@@ -53,6 +65,7 @@ export const authController = {
       if (user.googleSubject && user.googleSubject !== payload.sub) throw new HttpError(409, 'Email này đã được liên kết với một tài khoản Google khác.', 'GOOGLE_ACCOUNT_LINK_CONFLICT')
       if (!user.isActive) throw new HttpError(403, 'Tài khoản đã bị khóa.', 'ACCOUNT_DISABLED')
       if (!user.googleSubject) {
+        if (user.role === 'ADMIN') throw new HttpError(403, 'Administrator accounts cannot be linked to Google automatically.', 'ADMIN_GOOGLE_LINK_DISABLED')
         const linked = await prisma.user.updateMany({ where: { id: user.id, googleSubject: null }, data: { googleSubject: payload.sub } })
         user = await prisma.user.findUniqueOrThrow({ where: { id: user.id } })
         if (linked.count !== 1 && user.googleSubject !== payload.sub) throw new HttpError(409, 'Email này đã được liên kết với một tài khoản Google khác.', 'GOOGLE_ACCOUNT_LINK_CONFLICT')
@@ -91,6 +104,7 @@ export const authController = {
       catch (error) {
         console.error('Failed to send password reset email', error)
         await prisma.passwordResetToken.deleteMany({ where: { tokenHash, consumedAt: null } })
+        if (error instanceof HttpError) throw error
         throw new HttpError(503, 'Không gửi được email đặt lại mật khẩu. Vui lòng thử lại sau.', 'PASSWORD_RESET_EMAIL_FAILED')
       }
     }
