@@ -35,7 +35,7 @@ enum PaymentStatus {
 
 enum PaymentMethod {
   COD
-  PAYOS
+  VNPAY
 }
 
 model User {

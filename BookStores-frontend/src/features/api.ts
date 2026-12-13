@@ -37,7 +37,7 @@ export type PublicStoreSettings = {
   shippingFee: number
   freeShippingThreshold: number
   codEnabled: boolean
-  payosEnabled: boolean
+  vnpayEnabled: boolean
   maintenanceMode: boolean
   scheduledMaintenanceAt: string | null
 }
@@ -99,7 +99,7 @@ export const orderApi = {
 }
 
 export const paymentApi = {
-  status: async (orderCode: string) => (await apiClient.get<ApiEnvelope<{ orderId:string;orderNumber:string;orderStatus:string;paymentStatus:string;totalVnd:number }>>(`/payments/payos/${orderCode}/status`)).data.data,
+  vnpayReturn: async (params: URLSearchParams) => (await apiClient.get<ApiEnvelope<{ success: boolean; responseCode: string; message: string; orderId: string | null; orderNumber: string | null; orderStatus?: string; paymentStatus?: string }>>(`/payments/vnpay/return?${params.toString()}`)).data.data,
 }
 
 export const addressApi = {

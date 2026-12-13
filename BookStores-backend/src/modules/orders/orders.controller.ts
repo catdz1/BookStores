@@ -7,7 +7,7 @@ import { routeParam } from '../../lib/route-param.js'
 
 export const ordersController = {
   quote: (async (req, res) => { const input = z.object({ promotionCode: z.string().trim().max(40).optional().nullable() }).parse(req.body); res.json({ success: true, data: await getCheckoutQuote(req.user!.id, input.promotionCode) }) }) satisfies RequestHandler,
-  create: (async (req, res) => { const input = checkoutSchema.parse(req.body); const order = await createOrder(req.user!.id, input); res.status(201).json({ success: true, data: { order } }) }) satisfies RequestHandler,
+  create: (async (req, res) => { const input = checkoutSchema.parse(req.body); const order = await createOrder(req.user!.id, input, req.ip || '127.0.0.1'); res.status(201).json({ success: true, data: { order } }) }) satisfies RequestHandler,
   mine: (async (req, res) => { const items = await listCustomerOrders(req.user!.id); res.json({ success: true, data: { items } }) }) satisfies RequestHandler,
   detail: (async (req, res) => { const order = await getCustomerOrder(req.user!.id, routeParam(req, 'id')); res.json({ success: true, data: { order } }) }) satisfies RequestHandler,
   cancel: (async (req, res) => { res.json({ success: true, data: await cancelOrder(req.user!.id, routeParam(req, 'id')) }) }) satisfies RequestHandler,

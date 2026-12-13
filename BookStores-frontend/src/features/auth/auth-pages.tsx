@@ -1,7 +1,7 @@
 import { GoogleLogin } from '@react-oauth/google'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, EyeOff, Heart, Mail, PackageCheck } from 'lucide-react'
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
@@ -38,7 +38,7 @@ function AuthShell({ title, subtitle, activeTab = 'login', children }: { title: 
     </aside>
 
     <section className="flex items-center justify-center border border-border bg-card p-5 sm:p-8 lg:p-10"><div className="w-full max-w-[480px]"><Link to="/" className="inline-flex min-h-9 items-center gap-2 text-xs text-muted transition-colors hover:text-primary"><ArrowLeft size={15}/>Về cửa hàng</Link>
-      <nav aria-label="Chuyển đổi đăng nhập và đăng ký" className="mt-5 grid grid-cols-2 border border-border bg-subtle p-1"><Link to="/login" state={location.state} aria-current={activeTab === 'login' ? 'page' : undefined} className={`grid min-h-10 place-items-center text-sm transition-colors ${activeTab === 'login' ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted hover:text-foreground'}`}>Đăng nhập</Link><Link to="/register" state={location.state} aria-current={activeTab === 'register' ? 'page' : undefined} className={`grid min-h-10 place-items-center text-sm transition-colors ${activeTab === 'register' ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted hover:text-foreground'}`}>Đăng ký</Link></nav>
+      <nav aria-label="Chuyển đổi đăng nhập và đăng ký" className="mt-5 grid grid-cols-2 rounded-xl border border-border bg-subtle p-1"><Link to="/login" state={location.state} aria-current={activeTab === 'login' ? 'page' : undefined} className={`grid min-h-10 rounded-xl place-items-center text-sm transition-all ${activeTab === 'login' ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted hover:text-foreground'}`}>Đăng nhập</Link><Link to="/register" state={location.state} aria-current={activeTab === 'register' ? 'page' : undefined} className={`grid min-h-10 rounded-xl place-items-center text-sm transition-all ${activeTab === 'register' ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted hover:text-foreground'}`}>Đăng ký</Link></nav>
       <p className="mt-7 text-[10px] font-semibold uppercase tracking-[.2em] text-primary">Hiệu Sách Văn Chương</p><h1 className="mt-2 text-3xl leading-tight sm:text-4xl">{title}</h1><p className="mt-2 text-sm leading-6 text-muted">{subtitle}</p><div className="mt-6">{children}</div>
     </div></section>
   </main>
@@ -50,8 +50,31 @@ function Benefit({ icon: Icon, label }: { icon: typeof PackageCheck; label: stri
 
 function SocialAuth({ onGoogleSuccess, onGoogleError }: { onGoogleSuccess: (credential: string) => void; onGoogleError: () => void }) {
   const [facebookNotice, setFacebookNotice] = useState(false)
+  const [googleWidth, setGoogleWidth] = useState(220)
+  const googleButtonRef = useRef<HTMLDivElement>(null)
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
-  return <div className="mt-5"><div className="mb-3 flex items-center gap-3 text-[10px] text-muted"><span className="h-px flex-1 bg-border"/>Hoặc tiếp tục với<span className="h-px flex-1 bg-border"/></div><div className="grid gap-2 sm:grid-cols-2">{googleClientId ? <div className="flex min-h-11 items-center justify-center overflow-hidden border border-border bg-card"><GoogleLogin width="210" theme="outline" shape="rectangular" size="large" text="continue_with" onSuccess={({ credential }) => { if (credential) onGoogleSuccess(credential) }} onError={onGoogleError}/></div> : <button type="button" disabled className="inline-flex min-h-11 items-center justify-center gap-2 border border-border bg-card px-3 text-xs font-medium text-muted disabled:cursor-not-allowed disabled:opacity-70"><span className="font-semibold text-[#4285f4]">G</span>Google</button>}<button type="button" onClick={() => setFacebookNotice(true)} className="inline-flex min-h-11 items-center justify-center gap-2 border border-border bg-card px-3 text-xs font-medium transition-colors hover:bg-subtle"><span className="grid size-5 place-items-center bg-[#1877f2] font-bold text-white">f</span>Facebook</button></div>{facebookNotice && <p role="status" className="mt-2 text-center text-xs text-primary">Tính năng đăng nhập qua Facebook sẽ sớm ra mắt.</p>}{!googleClientId && <p className="mt-2 text-center text-[10px] text-muted">Google OAuth khả dụng sau khi cấu hình VITE_GOOGLE_CLIENT_ID.</p>}</div>
+  useEffect(() => {
+    const element = googleButtonRef.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setGoogleWidth(Math.max(1, Math.round(entry.contentRect.width)))
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const socialButtonClass = 'flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-[#d6c7b2] bg-white text-sm font-medium text-[#2c221e] transition-colors hover:bg-[#faf6f0]'
+  return <div className="mt-5"><div className="mb-3 flex items-center gap-3 text-[10px] text-muted"><span className="h-px flex-1 bg-border"/>Hoặc tiếp tục với<span className="h-px flex-1 bg-border"/></div><div className="grid grid-cols-2 gap-3"><div ref={googleButtonRef} className={`relative h-11 min-w-0 overflow-hidden rounded-xl ${googleClientId ? '' : 'border border-[#d6c7b2] bg-white'}`}>
+    <div aria-hidden="true" className={`${socialButtonClass} pointer-events-none absolute inset-0`}><GoogleMark/>Google</div>
+    {googleClientId ? <div className="absolute inset-0 z-10 flex h-full w-full items-center justify-center opacity-0"><GoogleLogin width={googleWidth} theme="outline" shape="rectangular" size="large" text="continue_with" containerProps={{ className: 'flex h-full w-full items-center justify-center' }} onSuccess={({ credential }) => { if (credential) onGoogleSuccess(credential) }} onError={onGoogleError}/></div> : <button type="button" disabled aria-label="Google OAuth chưa được cấu hình" className="absolute inset-0 h-full w-full cursor-not-allowed rounded-xl disabled:opacity-70"/>}
+  </div><button type="button" onClick={() => setFacebookNotice(true)} className={socialButtonClass}><FacebookMark/>Facebook</button></div>{facebookNotice && <p role="status" className="mt-2 text-center text-xs text-primary">Tính năng đăng nhập qua Facebook sẽ sớm ra mắt.</p>}{!googleClientId && <p className="mt-2 text-center text-[10px] text-muted">Google OAuth khả dụng sau khi cấu hình VITE_GOOGLE_CLIENT_ID.</p>}</div>
+}
+
+function GoogleMark() {
+  return <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5 shrink-0"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.77 7.18l7.73 6C44.4 37.98 46.98 31.95 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.2a23.9 23.9 0 0 0 0 21.58l7.98-6.2Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.14 1.45-4.88 2.3-8.17 2.3-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.2C6.51 42.62 14.62 48 24 48Z"/></svg>
+}
+
+function FacebookMark() {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path fill="#fff" d="M13.55 20v-7.3H16l.37-2.85h-2.82V8.03c0-.83.23-1.4 1.41-1.4h1.5V4.08c-.26-.04-1.16-.11-2.2-.11-2.18 0-3.67 1.33-3.67 3.77v2.1H8.12v2.85h2.47V20h2.96Z"/></svg>
 }
 
 export function LoginPage() {

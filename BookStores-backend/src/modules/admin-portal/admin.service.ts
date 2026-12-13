@@ -1,11 +1,11 @@
 import { randomInt } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, UserRole } from '../../generated/prisma/client.js'
-import { env, hasPayosConfig } from '../../config/env.js'
+import { env, hasVnpayConfig } from '../../config/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
 import { effectiveBookPrice } from '../../lib/book-pricing.js'
-import { createPayosLink, getPayosClient } from '../../services/payos.service.js'
+import { buildVnpayPaymentUrl } from '../../services/vnpay.service.js'
 import { slugify } from '../catalog/catalog.service.js'
 import { customerTier } from './admin.schemas.js'
 import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.service.js'
@@ -201,7 +201,7 @@ export async function adjustBookStock(id: string, stock: number) {
   return prisma.book.update({ where: { id }, data: { stock, status } })
 }
 
-export async function listAdminOrders(query: { status?: OrderStatus | OrderStatus[]; paymentMethod?: 'COD' | 'PAYOS'; from?: Date; to?: Date; q?: string; page: number; limit: number }) {
+export async function listAdminOrders(query: { status?: OrderStatus | OrderStatus[]; paymentMethod?: 'COD' | 'VNPAY'; from?: Date; to?: Date; q?: string; page: number; limit: number }) {
   const to = query.to ? new Date(query.to) : undefined
   to?.setHours(23, 59, 59, 999)
   const where: Prisma.OrderWhereInput = {
@@ -236,18 +236,17 @@ export async function updateAdminShipment(id: string, input: { carrierName?: str
 }
 
 export async function createAdminOrder(input: {
-  userId: string; paymentMethod: 'COD' | 'PAYOS'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string | null
+  userId: string; paymentMethod: 'COD' | 'VNPAY'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string | null
   items: Array<{ bookId: string; quantity: number }>
-}) {
+}, ipAddress = '127.0.0.1') {
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
   if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'Phương thức COD đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
-  const payosEnabled = typeof paymentOptions.payosEnabled === 'boolean' ? paymentOptions.payosEnabled : typeof paymentOptions.vietQrEnabled === 'boolean' ? paymentOptions.vietQrEnabled : hasPayosConfig()
-  if (input.paymentMethod === PaymentMethod.PAYOS && !payosEnabled) throw new HttpError(409, 'Phương thức PayOS / VietQR đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
-  if (input.paymentMethod === PaymentMethod.PAYOS && !hasPayosConfig()) throw new HttpError(503, 'Thanh toán PayOS chưa được cấu hình.', 'PAYOS_NOT_CONFIGURED')
+  const vnpayEnabled = typeof paymentOptions.vnpayEnabled === 'boolean' ? paymentOptions.vnpayEnabled : hasVnpayConfig()
+  if (input.paymentMethod === PaymentMethod.VNPAY && !vnpayEnabled) throw new HttpError(409, 'Phương thức VNPay đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
+  if (input.paymentMethod === PaymentMethod.VNPAY && !hasVnpayConfig()) throw new HttpError(503, 'Thanh toán VNPay chưa được cấu hình.', 'VNPAY_NOT_CONFIGURED')
   const expiresAt = new Date(Date.now() + 15 * 60_000)
   const makeOrderNumber = () => `BS-${Date.now().toString().slice(-8)}-${randomInt(100, 999)}`
-  const makePaymentCode = () => randomInt(1_000_000_000, 9_999_999_999)
   let order: Prisma.OrderGetPayload<{ include: { items: true; payment: true; user: { select: { id: true; email: true; fullName: true } } } }>
   try {
     order = await prisma.$transaction(async (tx) => {
@@ -271,16 +270,17 @@ export async function createAdminOrder(input: {
       const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
       const totalVnd = subtotalVnd + shippingVnd
       if (!Number.isSafeInteger(totalVnd) || totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
+      const generatedOrderNumber = makeOrderNumber()
       return tx.order.create({
         data: {
-          orderNumber: makeOrderNumber(), userId: user.id,
-          status: input.paymentMethod === PaymentMethod.PAYOS ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
+          orderNumber: generatedOrderNumber, userId: user.id,
+          status: input.paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
           paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd,
           inventoryReservedAt: new Date(),
           recipient: input.recipient, phone: input.phone, province: input.province, district: input.district, ward: input.ward, street: input.street,
           customerNote: input.customerNote || null,
           items: { create: input.items.map((item) => { const book = byId.get(item.bookId)!; return { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: effectiveBookPrice(book), quantity: item.quantity } }) },
-          payment: { create: { method: input.paymentMethod, status: PaymentStatus.UNPAID, providerOrderCode: input.paymentMethod === PaymentMethod.PAYOS ? String(makePaymentCode()) : null, expiresAt: input.paymentMethod === PaymentMethod.PAYOS ? expiresAt : null } },
+          payment: { create: { method: input.paymentMethod, status: PaymentStatus.UNPAID, providerOrderCode: input.paymentMethod === PaymentMethod.VNPAY ? generatedOrderNumber : null, expiresAt: input.paymentMethod === PaymentMethod.VNPAY ? expiresAt : null } },
         },
         include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } },
       })
@@ -291,18 +291,12 @@ export async function createAdminOrder(input: {
     throw error
   }
 
-  if (order.paymentMethod === PaymentMethod.PAYOS) {
+  if (order.paymentMethod === PaymentMethod.VNPAY) {
     try {
-      const link = await createPayosLink({
-        orderCode: Number(order.payment?.providerOrderCode), amount: order.totalVnd, orderNumber: order.orderNumber,
-        items: order.items.map((item) => ({ name: item.titleSnapshot, quantity: item.quantity, price: item.priceVnd })),
-        recipient: order.recipient, phone: order.phone, address: `${order.street}, ${order.ward}, ${order.district}, ${order.province}`,
-        email: order.user.email, expiresAt: Math.floor(expiresAt.getTime() / 1000),
-      })
-      await prisma.payment.update({ where: { orderId: order.id }, data: { providerRef: link.paymentLinkId, checkoutUrl: link.checkoutUrl, qrCode: link.qrCode, expiresAt: link.expiredAt ? new Date(link.expiredAt * 1000) : expiresAt } })
+      const checkoutUrl = buildVnpayPaymentUrl({ orderNumber: order.payment?.providerOrderCode ?? order.orderNumber, totalVnd: order.totalVnd, ipAddress })
+      await prisma.payment.update({ where: { orderId: order.id }, data: { checkoutUrl } })
       order = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
     } catch {
-      try { await getPayosClient().paymentRequests.cancel(Number(order.payment?.providerOrderCode), 'Admin order creation failed') } catch { /* The provider link may not have been created. */ }
       await prisma.$transaction(async (tx) => {
         const current = await tx.order.findUnique({ where: { id: order.id }, include: { items: true, payment: true } })
         if (!current || current.status !== OrderStatus.PENDING_PAYMENT) return
@@ -311,7 +305,7 @@ export async function createAdminOrder(input: {
         if (current.inventoryReservedAt) await restoreOrderInventory(tx, current.items)
         if (current.payment) await tx.payment.update({ where: { id: current.payment.id }, data: { status: PaymentStatus.FAILED } })
       })
-      throw new HttpError(502, 'Không thể tạo liên kết PayOS. Hãy thử lại hoặc chọn COD.', 'PAYOS_CREATE_FAILED')
+      throw new HttpError(502, 'Không thể tạo liên kết VNPay. Hãy thử lại hoặc chọn COD.', 'VNPAY_CREATE_FAILED')
     }
   }
   return order

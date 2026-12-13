@@ -33,7 +33,7 @@ Vite chạy cố định tại **http://localhost:5174**. API mặc định là 
 | `VITE_API_BASE_URL` | `http://localhost:4000/api/v1` | Địa chỉ REST API của Backend. |
 | `VITE_APP_ROLE` | `admin` | Đánh dấu request thuộc Admin Portal. |
 
-Các biến `VITE_` được nhúng công khai vào bundle trình duyệt. Không đặt database URL, JWT secret, PayOS key, Cloudinary secret hoặc Resend key ở đây; các thông tin đó chỉ cấu hình trong Backend.
+Các biến `VITE_` được nhúng công khai vào bundle trình duyệt. Không đặt database URL, JWT secret, VNPay key, Cloudinary secret hoặc Resend key ở đây; các thông tin đó chỉ cấu hình trong Backend.
 
 ## Tài khoản quản trị seed
 

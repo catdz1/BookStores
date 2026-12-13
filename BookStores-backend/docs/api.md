@@ -17,7 +17,8 @@ Base path: `/api/v1`. Response thành công dùng `{ "success": true, "data": ..
 | POST | `/auth/logout` | Thu hồi cookie phiên |
 | POST/PUT | `/auth/password-reset` | Gửi yêu cầu / tiêu thụ token đặt lại mật khẩu |
 | POST | `/promotions/validate` | Kiểm tra mã ưu đãi theo tổng hàng |
-| POST | `/payments/payos/webhook` | Webhook PayOS đã xác minh chữ ký |
+| GET | `/payments/vnpay/return` | Xác minh chữ ký kết quả trả về từ VNPay |
+| GET | `/payments/vnpay/ipn` | IPN server-to-server của VNPay; xác minh chữ ký và số tiền |
 
 ## Customer (cookie session)
 
@@ -31,7 +32,6 @@ Base path: `/api/v1`. Response thành công dùng `{ "success": true, "data": ..
 | POST/GET | `/orders` | Đặt hàng / lịch sử của tài khoản |
 | GET | `/orders/:id` | Chi tiết đơn của chính chủ |
 | POST | `/orders/:id/cancel` | Hủy theo quy tắc trạng thái |
-| GET | `/payments/payos/:orderCode/status` | Tra cứu trạng thái đơn của chính chủ |
 
 ## Admin (cookie session + role ADMIN)
 
@@ -49,4 +49,4 @@ Base path: `/api/v1`. Response thành công dùng `{ "success": true, "data": ..
 
 ## Tích hợp
 
-Endpoint/field chi tiết được định nghĩa trong `src/modules/*/*.schemas.ts`, controller và service. Webhook là nguồn xác nhận thanh toán PayOS; redirect trình duyệt không cập nhật trạng thái thanh toán. Các endpoint thay đổi dữ liệu yêu cầu `Origin` khớp `FRONTEND_URL` để bảo vệ cookie session giữa origin.
+Endpoint/field chi tiết được định nghĩa trong `src/modules/*/*.schemas.ts`, controller và service. Kết quả VNPay chỉ được ghi nhận sau khi Backend xác minh HMAC-SHA512, mã đơn và số tiền; return URL và IPN đều xử lý lặp an toàn. Các endpoint thay đổi dữ liệu yêu cầu `Origin` khớp cấu hình origin để bảo vệ cookie session giữa origin.

@@ -38,7 +38,7 @@ export const adminController = {
   }) satisfies RequestHandler,
   deleteBook: (async (req, res) => { await deleteAdminBook(routeParam(req, 'id')); res.json({ success: true, data: { archived: true } }) }) satisfies RequestHandler,
   orders: (async (req, res) => { const query = orderListQuerySchema.parse(req.query); res.json({ success: true, data: await listAdminOrders(query) }) }) satisfies RequestHandler,
-  createOrder: (async (req, res) => { const input = adminOrderSchema.parse(req.body); res.status(201).json({ success: true, data: { order: await createAdminOrder(input) } }) }) satisfies RequestHandler,
+  createOrder: (async (req, res) => { const input = adminOrderSchema.parse(req.body); res.status(201).json({ success: true, data: { order: await createAdminOrder(input, req.ip || '127.0.0.1') } }) }) satisfies RequestHandler,
   orderDetail: (async (req, res) => { res.json({ success: true, data: { order: await getAdminOrder(routeParam(req, 'id')) } }) }) satisfies RequestHandler,
   orderStatus: (async (req, res) => { const input = statusInputSchema.parse(req.body); const orderId = routeParam(req, 'id'); await updateAdminOrder(orderId, input.status, req.user!.fullName, input.reason); res.json({ success: true, data: { order: await getAdminOrder(orderId) } }) }) satisfies RequestHandler,
   orderShipment: (async (req, res) => { const input = shipmentInputSchema.parse(req.body); const order = await updateAdminShipment(routeParam(req, 'id'), input); res.json({ success: true, data: { order: await getAdminOrder(order.id) } }) }) satisfies RequestHandler,

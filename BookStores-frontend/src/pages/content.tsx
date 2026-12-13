@@ -60,7 +60,7 @@ const faqs = [
   ['Phí giao hàng được tính như thế nào?', 'Phí vận chuyển được hiển thị tại bước thanh toán trước khi bạn đặt hàng. Đơn từ 500.000 ₫ được miễn phí giao hàng theo chính sách hiện tại.'],
   ['Tôi có thể đổi trả sách không?', 'Bạn có thể gửi yêu cầu trong vòng 7 ngày nếu sách bị lỗi, hư hỏng khi vận chuyển hoặc không đúng sản phẩm đã đặt. Hãy gửi mã đơn và hình ảnh qua biểu mẫu liên hệ.'],
   ['Hiệu sách có nhận tìm sách theo yêu cầu?', 'Có. Chọn chủ đề “Đặt sách theo yêu cầu” và ghi tên sách, tác giả hoặc thông tin bạn biết. Chúng tôi sẽ phản hồi khi có thông tin phù hợp.'],
-  ['Tôi có thể thanh toán bằng cách nào?', 'Bạn có thể chọn COD để thanh toán khi nhận sách hoặc PayOS / VietQR để thanh toán trực tuyến. Phương thức khả dụng sẽ hiện ở bước thanh toán.'],
+  ['Tôi có thể thanh toán bằng cách nào?', 'Bạn có thể chọn COD để thanh toán khi nhận sách hoặc VNPay để thanh toán trực tuyến. Phương thức khả dụng sẽ hiện ở bước thanh toán.'],
   ['Làm sao để xem trạng thái đơn hàng?', 'Đăng nhập, mở Tài khoản rồi chọn “Đơn hàng của tôi”. Tại đó bạn có thể xem mã đơn, tình trạng xử lý, thanh toán và chi tiết từng cuốn sách.'],
   ['Tôi cần tài khoản để đặt mua sách không?', 'Bạn có thể thêm sách vào giỏ khi chưa đăng nhập. Để tiếp tục thanh toán, website yêu cầu đăng nhập để lưu đơn hàng và lịch sử mua sắm.'],
   ['Gửi lời nhắn xong tôi có nhận được xác nhận không?', 'Sau khi gửi thành công, website hiển thị thông báo xác nhận. Nội dung được lưu trong hộp thư liên hệ để quản trị viên theo dõi.'],

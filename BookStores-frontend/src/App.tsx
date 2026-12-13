@@ -21,7 +21,6 @@ const PolicyPage = lazy(() => import('./pages/policies').then(module => ({ defau
 const CartPage = lazy(() => import('./pages/cart-checkout').then(module => ({ default: module.CartPage })))
 const CheckoutPage = lazy(() => import('./pages/cart-checkout').then(module => ({ default: module.CheckoutPage })))
 const PaymentStatusPage = lazy(() => import('./pages/cart-checkout').then(module => ({ default: module.PaymentStatusPage })))
-const PaymentCancelPage = lazy(() => import('./pages/cart-checkout').then(module => ({ default: module.PaymentCancelPage })))
 const AccountPage = lazy(() => import('./pages/account').then(module => ({ default: module.AccountPage })))
 const OrderDetailPage = lazy(() => import('./pages/account').then(module => ({ default: module.OrderDetailPage })))
 const OrdersPage = lazy(() => import('./pages/account').then(module => ({ default: module.OrdersPage })))
@@ -65,8 +64,7 @@ function AppRoutes() {
       <Route path="forgot-password" element={<ForgotPasswordPage/>}/>
       <Route path="reset-password" element={<ResetPasswordPage/>}/>
       <Route path="cart" element={<CartPage/>}/>
-      <Route path="payment/return" element={<PaymentStatusPage/>}/>
-      <Route path="payment/cancel" element={<PaymentCancelPage/>}/>
+      <Route path="payment/vnpay-return" element={<PaymentStatusPage/>}/>
       <Route element={<ProtectedRoute/>}>
         <Route path="checkout" element={<CheckoutPage/>}/>
         <Route path="account" element={<AccountPage/>}/>

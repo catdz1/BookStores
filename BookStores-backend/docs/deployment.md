@@ -19,9 +19,9 @@ Tài liệu này mô tả cấu hình cho một dịch vụ Node.js và PostgreS
 - Các request ghi dữ liệu cần header `Origin` khớp origin đã cấu hình. Không mở CORS wildcard khi dùng cookie.
 - Đặt `JWT_ACCESS_SECRET` ngẫu nhiên tối thiểu 32 ký tự; giới hạn quyền truy cập secret và luân chuyển theo quy trình vận hành.
 
-## PayOS, Google, ảnh và email
+## VNPay, Google, ảnh và email
 
-- Cấu hình URL webhook PayOS công khai là `https://<api-host>/api/v1/payments/payos/webhook`; đăng ký URL tại PayOS và dùng đúng bộ khóa của môi trường.
+- Cấu hình `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL` và `VNPAY_RETURN_URL` ở Backend. Dùng sandbox URL khi thử nghiệm; đặt return URL tới `https://<storefront-host>/payment/vnpay-return` và cấu hình IPN URL `https://<api-host>/api/v1/payments/vnpay/ipn` trong VNPay.
 - Trong Google OAuth, thêm origin frontend làm authorized JavaScript origin và dùng cùng Client ID ở `GOOGLE_CLIENT_ID` backend cùng `VITE_GOOGLE_CLIENT_ID` frontend.
 - Cấu hình Cloudinary credential ở backend; chỉ backend nhận API secret.
 - Xác minh domain gửi thư và cấu hình `RESEND_API_KEY` cùng `EMAIL_FROM`. Luồng reset password cần email hoạt động.

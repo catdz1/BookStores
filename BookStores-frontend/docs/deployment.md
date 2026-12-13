@@ -17,7 +17,7 @@ Hướng dẫn build website tĩnh để đưa lên hosting hỗ trợ static as
 - Axios gửi cookie credentials; CORS backend phải bật credentials cho đúng origin, không dùng wildcard.
 - Production cần HTTPS ở cả hai phía. Đặt cookie `SameSite=Lax` khi cùng site; chỉ dùng `SameSite=None` khi khác site và phải bật `Secure`.
 - Google OAuth: khai báo frontend origin trong Google Cloud Console và dùng chung Client ID giữa frontend/backend.
-- Thanh toán PayOS redirect về frontend nhưng trạng thái thanh toán chỉ đáng tin từ backend sau webhook đã xác minh.
+- Thanh toán VNPay redirect về frontend; trạng thái đơn chỉ được cập nhật sau khi Backend xác minh chữ ký HMAC-SHA512 từ kết quả trả về/IPN.
 
 ## Release checklist
 

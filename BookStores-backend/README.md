@@ -1,6 +1,6 @@
 # BookStores API
 
-REST API cho cửa hàng sách trực tuyến BookStores. Backend dùng Node.js, TypeScript, Express, PostgreSQL và Prisma; cung cấp xác thực cookie HttpOnly, catalog, giỏ hàng, đơn hàng COD/PayOS, quản trị, Cloudinary và email Resend.
+REST API cho cửa hàng sách trực tuyến BookStores. Backend dùng Node.js, TypeScript, Express, PostgreSQL và Prisma; cung cấp xác thực cookie HttpOnly, catalog, giỏ hàng, đơn hàng COD/VNPay, quản trị, Cloudinary và email Resend.
 
 Prisma Client sử dụng PostgreSQL driver adapter (`@prisma/adapter-pg`) và cấu hình CLI ở `prisma.config.ts`.
 
@@ -8,7 +8,7 @@ Prisma Client sử dụng PostgreSQL driver adapter (`@prisma/adapter-pg`) và c
 
 - Node.js 24 LTS và npm
 - Docker Desktop (hoặc PostgreSQL 16 tương thích)
-- Tài khoản nhà cung cấp nếu cần Google OAuth, PayOS, Cloudinary hoặc Resend; các tích hợp này có thể để trống khi phát triển những luồng không dùng chúng.
+- Tài khoản nhà cung cấp nếu cần Google OAuth, VNPay, Cloudinary hoặc Resend; các tích hợp này có thể để trống khi phát triển những luồng không dùng chúng.
 
 ## Chạy local
 
@@ -42,13 +42,13 @@ API mặc định chạy tại `http://localhost:4000`; health check: `GET /api/
 
 ## Cấu hình
 
-Sao chép `.env.example` và điền giá trị phù hợp. Các biến bắt buộc và tùy chọn được kiểm tra lúc khởi động trong `src/config/env.ts`. Khi dùng PayOS, cấu hình đúng URL webhook công khai trong bảng điều khiển PayOS và trỏ về `/api/v1/payments/payos/webhook`. API chỉ ghi nhận thanh toán sau webhook đã xác minh.
+Sao chép `.env.example` và điền giá trị phù hợp. Các biến bắt buộc và tùy chọn được kiểm tra lúc khởi động trong `src/config/env.ts`. Khi dùng VNPay, khai báo return URL `/payment/vnpay-return` cho Storefront và IPN URL `https://<api-host>/api/v1/payments/vnpay/ipn` trong hệ thống merchant. Backend chỉ ghi nhận kết quả sau khi xác minh chữ ký HMAC-SHA512 và số tiền giao dịch.
 
 Xem [API](docs/api.md) và [hướng dẫn triển khai](docs/deployment.md) để biết endpoint, cấu hình cookie giữa hai origin và checklist đưa dịch vụ lên hosting.
 
 ## Bảo mật và dữ liệu
 
 - Giá, giảm giá, phí giao hàng, tồn kho và trạng thái thanh toán được tính/kiểm soát ở backend.
-- Không thu thập dữ liệu thẻ. COD và PayOS là hai phương thức thanh toán được hỗ trợ.
+- Không thu thập dữ liệu thẻ. COD và VNPay là hai phương thức thanh toán được hỗ trợ.
 - Cookie đăng nhập là HttpOnly; production bật Secure. Khi hai ứng dụng nằm trên các site khác nhau, cấu hình cookie `SameSite=None`, HTTPS và domain phù hợp.
 - Các thư mục bí mật, file `.env`, khóa, chứng thư, database local và thư mục build đã được `.gitignore` loại trừ. `.env.example` chỉ chứa tên biến và giá trị mẫu.

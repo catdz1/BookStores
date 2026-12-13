@@ -66,13 +66,13 @@ export type EditorialPost = { id: string; slug: string; title: string; excerpt: 
 export type CustomerSummary = { totalCustomers: number; newCustomersThisMonth: number; loyalCustomers: number; averageOrderValueVnd: number }
 export type OrderStatus = 'PENDING_PAYMENT' | 'PLACED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED'
 export type AdminOrder = {
-  id: string; orderNumber: string; status: OrderStatus; paymentStatus: 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED'; paymentMethod: 'COD' | 'PAYOS'
+  id: string; orderNumber: string; status: OrderStatus; paymentStatus: 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED'; paymentMethod: 'COD' | 'VNPAY'
   subtotalVnd: number; discountVnd: number; shippingVnd: number; totalVnd: number; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote: string | null
   carrierName: string | null; trackingCode: string | null
   placedAt: string; createdAt: string; updatedAt: string; cancelledAt: string | null; paidAt: string | null
   user: { id: string; email: string; fullName: string; phone: string | null }
   items: Array<{ id: string; bookId: string | null; titleSnapshot: string; authorSnapshot: string; coverSnapshot: string | null; priceVnd: number; quantity: number; book?: { isbn: string | null } | null }>
-  payment: { id: string; method: 'COD' | 'PAYOS'; status: 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED'; providerRef: string | null; checkoutUrl: string | null; qrCode: string | null; paidAt: string | null } | null
+  payment: { id: string; method: 'COD' | 'VNPAY'; status: 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED'; providerRef: string | null; checkoutUrl: string | null; qrCode: string | null; paidAt: string | null } | null
   notes: Array<{ id: string; authorName: string; content: string; createdAt: string }>
   customerSummary?: { orderCount: number; totalSpentVnd: number; tier: string }
 }
@@ -145,7 +145,7 @@ export const adminApi = {
   reorderCategories: async (categoryIds: string[]) => (await apiClient.patch<ApiEnvelope<{ updated: number }>>('/admin/categories/reorder', { categoryIds })).data.data,
   orders: async (params: { q?: string; status?: string; paymentMethod?: string; from?: string; to?: string; page?: number; limit?: number } = {}) => (await apiClient.get<ApiEnvelope<{ items: AdminOrder[]; pagination: { page: number; limit: number; total: number; pages: number }; statusCounts: Partial<Record<OrderStatus, number>>; completedOrdersTotal: number }>>('/admin/orders', { params })).data.data,
   order: async (id: string) => (await apiClient.get<ApiEnvelope<{ order: AdminOrder }>>(`/admin/orders/${id}`)).data.data.order,
-  createOrder: async (input: { userId: string; paymentMethod: 'COD' | 'PAYOS'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string; items: Array<{ bookId: string; quantity: number }> }) => (await apiClient.post<ApiEnvelope<{ order: AdminOrder }>>('/admin/orders', input)).data.data.order,
+  createOrder: async (input: { userId: string; paymentMethod: 'COD' | 'VNPAY'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string; items: Array<{ bookId: string; quantity: number }> }) => (await apiClient.post<ApiEnvelope<{ order: AdminOrder }>>('/admin/orders', input)).data.data.order,
   updateOrderStatus: async (id: string, status: OrderStatus) => (await apiClient.patch<ApiEnvelope<{ order: AdminOrder }>>(`/admin/orders/${id}/status`, { status })).data.data.order,
   cancelOrder: async (id: string, reason: string) => (await apiClient.patch<ApiEnvelope<{ order: AdminOrder }>>(`/admin/orders/${id}/status`, { status: 'CANCELLED', reason })).data.data.order,
   updateShipment: async (id: string, input: { carrierName: string; trackingCode: string }) => (await apiClient.patch<ApiEnvelope<{ order: AdminOrder }>>(`/admin/orders/${id}/shipment`, input)).data.data.order,

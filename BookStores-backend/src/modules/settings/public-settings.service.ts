@@ -1,4 +1,4 @@
-import { env, hasPayosConfig } from '../../config/env.js'
+import { env, hasVnpayConfig } from '../../config/env.js'
 import { prisma } from '../../lib/prisma.js'
 import { getEffectiveMaintenanceSettings } from './maintenance-state.service.js'
 
@@ -23,11 +23,7 @@ export function toPublicStoreSettings(values: Record<string, unknown>) {
   const scheduledMaintenanceAt = typeof notifications.scheduledMaintenanceAt === 'string' && Number.isFinite(Date.parse(notifications.scheduledMaintenanceAt))
     ? new Date(notifications.scheduledMaintenanceAt).toISOString()
     : null
-  const configuredPayos = typeof payment.payosEnabled === 'boolean'
-    ? payment.payosEnabled
-    : typeof payment.vietQrEnabled === 'boolean'
-      ? payment.vietQrEnabled
-      : hasPayosConfig()
+  const configuredVnpay = typeof payment.vnpayEnabled === 'boolean' ? payment.vnpayEnabled : hasVnpayConfig()
 
   return {
     storeName: asText(general.storeName, 'Hiệu Sách Văn Chương'),
@@ -38,7 +34,7 @@ export function toPublicStoreSettings(values: Record<string, unknown>) {
     shippingFee: asAmount(payment.shippingFeeVnd, env.SHIPPING_FEE_VND),
     freeShippingThreshold: asAmount(payment.freeShippingThresholdVnd, env.FREE_SHIPPING_THRESHOLD_VND),
     codEnabled: payment.codEnabled !== false,
-    payosEnabled: configuredPayos && hasPayosConfig(),
+    vnpayEnabled: configuredVnpay && hasVnpayConfig(),
     maintenanceMode: notifications.maintenanceMode === true,
     scheduledMaintenanceAt,
   }

@@ -12,14 +12,14 @@ Nền tảng thương mại điện tử nhà sách trực tuyến, tổ chức 
 
 - **Storefront và Admin:** React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Hook Form, Zod và Lucide React.
 - **Backend:** Node.js, Express, TypeScript (`tsx`), PostgreSQL và Prisma ORM.
-- **Tích hợp:** JWT Access/Refresh Token trong HttpOnly Cookie, cookie tách biệt theo ứng dụng, Google OAuth, PayOS/VietQR, Cloudinary và Resend.
+- **Tích hợp:** JWT Access/Refresh Token trong HttpOnly Cookie, cookie tách biệt theo ứng dụng, Google OAuth, VNPay, Cloudinary và Resend.
 
 ## Tính năng
 
 ### Cửa hàng — Storefront
 
 - Duyệt, tìm kiếm, lọc và xem chi tiết sách; hiển thị đánh giá, danh mục và bài viết biên tập.
-- Danh sách yêu thích, giỏ hàng, báo giá, mã giảm giá, thanh toán COD/PayOS và theo dõi đơn trong tài khoản.
+- Danh sách yêu thích, giỏ hàng, báo giá, mã giảm giá, thanh toán COD/VNPay và theo dõi đơn trong tài khoản.
 - Đồng bộ phí vận chuyển, phương thức thanh toán và thông tin hiệu sách từ cài đặt công khai.
 
 ### Cổng Quản trị — Admin Portal
@@ -67,7 +67,7 @@ Hãy dừng các dịch vụ local đang chiếm cổng `5432`, `4000`, `5173` h
 | Cổng Admin | http://localhost:5174 |
 | Backend API health check | http://localhost:4000/api/v1/health |
 
-Tài khoản Admin local mặc định: **`admin@example.com`** / **`BookStoresAdmin!2026`**. Đây là thông tin demo dùng riêng cho máy local; hãy đổi trước khi đưa hệ thống ra môi trường công khai. Google OAuth, PayOS, Cloudinary và Resend chưa được cấu hình mặc định; có thể thêm giá trị vào file `.env` ở thư mục gốc trước khi chạy Compose.
+Tài khoản Admin local mặc định: **`admin@example.com`** / **`BookStoresAdmin!2026`**. Đây là thông tin demo dùng riêng cho máy local; hãy đổi trước khi đưa hệ thống ra môi trường công khai. Google OAuth, VNPay, Cloudinary và Resend chưa được cấu hình mặc định; có thể thêm giá trị vào file `.env` ở thư mục gốc trước khi chạy Compose.
 
 ```powershell
 docker compose down
@@ -95,7 +95,7 @@ Copy-Item BookStores-frontend/.env.example BookStores-frontend/.env
 Copy-Item BookStores-admin/.env.example BookStores-admin/.env
 ```
 
-Điền `DATABASE_URL`, các secret JWT và thông tin bootstrap Admin trong `BookStores-backend/.env`. Google OAuth, PayOS, Cloudinary và Resend là các tích hợp tùy chọn; thêm thông tin tương ứng nếu muốn sử dụng. Frontend cần `VITE_GOOGLE_CLIENT_ID` để bật đăng nhập Google.
+Điền `DATABASE_URL`, các secret JWT và thông tin bootstrap Admin trong `BookStores-backend/.env`. Google OAuth, VNPay, Cloudinary và Resend là các tích hợp tùy chọn; thêm thông tin tương ứng nếu muốn sử dụng. Frontend cần `VITE_GOOGLE_CLIENT_ID` để bật đăng nhập Google.
 
 ### 2. Cài dependency, tạo Prisma Client và khởi tạo database
 
@@ -149,5 +149,5 @@ Workflow tại `.github/workflows/ci.yml` chạy ba job song song cho Backend, S
 
 - Triển khai Backend như một Node.js service, cấp PostgreSQL managed và thiết lập các biến môi trường production; chạy `npm run db:deploy` trước khi mở lưu lượng.
 - Build Storefront và Admin thành static assets bằng `npm run build`, sau đó phục vụ trên static hosting/CDN. Cấu hình API URL production qua biến `VITE_API_BASE_URL` lúc build.
-- Cấu hình CORS, HTTPS và domain cookie phù hợp với domain thực tế của các ứng dụng. Thiết lập callback/origin cho Google OAuth và webhook PayOS nếu bật các tích hợp này.
+- Cấu hình CORS, HTTPS và domain cookie phù hợp với domain thực tế của các ứng dụng. Thiết lập callback/origin cho Google OAuth, VNPay return URL và VNPay IPN URL nếu bật các tích hợp này.
 - Repository này mới cung cấp mã nguồn và CI; chưa triển khai lên môi trường production.

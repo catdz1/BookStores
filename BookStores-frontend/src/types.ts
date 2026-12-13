@@ -17,7 +17,7 @@ export type CartLine = { id: string; bookId: string; quantity: number; book: Boo
 export type Cart = { id?: string; items: CartLine[]; subtotalVnd: number; itemCount: number }
 export type OrderItem = { id: string; titleSnapshot: string; authorSnapshot: string; coverSnapshot: string | null; priceVnd: number; quantity: number }
 export type Order = {
-  id: string; orderNumber: string; status: string; paymentStatus: string; paymentMethod: 'COD' | 'PAYOS'
+  id: string; orderNumber: string; status: string; paymentStatus: string; paymentMethod: 'COD' | 'VNPAY'
   subtotalVnd: number; discountVnd: number; shippingVnd: number; totalVnd: number
   recipient: string; phone: string; province: string; district: string; ward: string; street: string
   customerNote: string | null; createdAt: string; items: OrderItem[]

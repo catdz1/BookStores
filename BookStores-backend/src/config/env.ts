@@ -16,10 +16,10 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional().or(z.literal('')),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().default('admin@example.com'),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().optional().or(z.literal('')),
-  PAYOS_CLIENT_ID: z.string().optional().or(z.literal('')),
-  PAYOS_API_KEY: z.string().optional().or(z.literal('')),
-  PAYOS_CHECKSUM_KEY: z.string().optional().or(z.literal('')),
-  PAYOS_WEBHOOK_URL: z.string().url().default('http://localhost:4000/api/v1/payments/payos/webhook'),
+  VNPAY_TMN_CODE: z.string().optional().or(z.literal('')),
+  VNPAY_HASH_SECRET: z.string().optional().or(z.literal('')),
+  VNPAY_URL: z.string().url().default('https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html'),
+  VNPAY_RETURN_URL: z.string().url().default('http://localhost:5173/payment/vnpay-return'),
   CLOUDINARY_CLOUD_NAME: z.string().optional().or(z.literal('')),
   CLOUDINARY_API_KEY: z.string().optional().or(z.literal('')),
   CLOUDINARY_API_SECRET: z.string().optional().or(z.literal('')),
@@ -57,17 +57,16 @@ export const env = {
   CORS_ORIGINS: corsOrigins,
   JWT_REFRESH_SECRET: parsed.data.JWT_REFRESH_SECRET || createHmac('sha256', parsed.data.JWT_ACCESS_SECRET).update('bookstores-refresh-token-v1').digest('hex'),
   GOOGLE_CLIENT_ID: parsed.data.GOOGLE_CLIENT_ID || undefined,
-  PAYOS_CLIENT_ID: parsed.data.PAYOS_CLIENT_ID || undefined,
-  PAYOS_API_KEY: parsed.data.PAYOS_API_KEY || undefined,
-  PAYOS_CHECKSUM_KEY: parsed.data.PAYOS_CHECKSUM_KEY || undefined,
+  VNPAY_TMN_CODE: parsed.data.VNPAY_TMN_CODE || undefined,
+  VNPAY_HASH_SECRET: parsed.data.VNPAY_HASH_SECRET || undefined,
   CLOUDINARY_CLOUD_NAME: parsed.data.CLOUDINARY_CLOUD_NAME || undefined,
   CLOUDINARY_API_KEY: parsed.data.CLOUDINARY_API_KEY || undefined,
   CLOUDINARY_API_SECRET: parsed.data.CLOUDINARY_API_SECRET || undefined,
   RESEND_API_KEY: parsed.data.RESEND_API_KEY || undefined,
 } as const
 
-export function hasPayosConfig() {
-  return Boolean(env.PAYOS_CLIENT_ID && env.PAYOS_API_KEY && env.PAYOS_CHECKSUM_KEY)
+export function hasVnpayConfig() {
+  return Boolean(env.VNPAY_TMN_CODE && env.VNPAY_HASH_SECRET)
 }
 
 export function hasCloudinaryConfig() {
