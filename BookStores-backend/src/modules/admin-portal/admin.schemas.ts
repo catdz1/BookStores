@@ -40,6 +40,7 @@ export const changePasswordSchema = z.object({ currentPassword: z.string().min(1
 export const statusInputSchema = z.object({ status: z.nativeEnum(OrderStatus), reason: z.string().trim().max(1000).optional() })
 export const activeInputSchema = z.object({ isActive: z.boolean() })
 export const orderNoteSchema = z.object({ content: z.string().trim().min(1).max(5000) })
+export const testEmailSchema = z.object({ toEmail: z.string().trim().email().max(254) })
 export const adminOrderSchema = z.object({
   userId: z.string().min(1),
   paymentMethod: z.nativeEnum(PaymentMethod),

@@ -4,9 +4,11 @@ import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
 import { routeParam } from '../../lib/route-param.js'
 import { updateAdminOrder } from '../orders/orders.service.js'
-import { activeInputSchema, adminBookSchema, adminOrderSchema, bookListQuerySchema, categorySchema, changePasswordSchema, customerCreateSchema, customerQuerySchema, customerUpdateSchema, editorialSchema, orderListQuerySchema, orderNoteSchema, reorderCategoriesSchema, settingsSchema, statusInputSchema } from './admin.schemas.js'
+import { activeInputSchema, adminBookSchema, adminOrderSchema, bookListQuerySchema, categorySchema, changePasswordSchema, customerCreateSchema, customerQuerySchema, customerUpdateSchema, editorialSchema, orderListQuerySchema, orderNoteSchema, reorderCategoriesSchema, settingsSchema, statusInputSchema, testEmailSchema } from './admin.schemas.js'
 import { adjustBookStock, changeAdminPassword, createAdminBook, createAdminCustomer, createAdminOrder, deleteAdminBook, getAdminCustomer, getAdminOrder, getAdminSettings, getDashboard, listAdminBooks, listAdminCategories, listAdminCustomers, listAdminOrders, saveAdminSettings, setAdminCustomerStatus, updateAdminBook, updateAdminCustomer } from './admin.service.js'
 import { slugify } from '../catalog/catalog.service.js'
+import { env, hasEmailConfig } from '../../config/env.js'
+import { sendTestEmail } from '../../services/email.service.js'
 
 export const adminController = {
   dashboard: (async (req, res) => {
@@ -82,11 +84,12 @@ export const adminController = {
   createEditorial: (async (req, res) => { const input = editorialSchema.parse(req.body); const post = await prisma.editorialPost.create({ data: input }); res.status(201).json({ success: true, data: { post } }) }) satisfies RequestHandler,
   updateEditorial: (async (req, res) => { const input = editorialSchema.partial().parse(req.body); const post = await prisma.editorialPost.update({ where: { id: routeParam(req, 'id') }, data: input }); res.json({ success: true, data: { post } }) }) satisfies RequestHandler,
   deleteEditorial: (async (req, res) => { await prisma.editorialPost.delete({ where: { id: routeParam(req, 'id') } }); res.json({ success: true, data: { deleted: true } }) }) satisfies RequestHandler,
-  settings: (async (_req, res) => { res.json({ success: true, data: { settings: await getAdminSettings() } }) }) satisfies RequestHandler,
+  settings: (async (_req, res) => { res.json({ success: true, data: { settings: await getAdminSettings(), emailConfig: { configured: hasEmailConfig(), user: env.SMTP_USER, from: env.EMAIL_FROM } } }) }) satisfies RequestHandler,
   updateSettings: (async (req, res) => {
     const { settings } = settingsSchema.parse(req.body)
     res.json({ success: true, data: { settings: await saveAdminSettings(settings) } })
   }) satisfies RequestHandler,
+  testEmail: (async (req, res) => { const input = testEmailSchema.parse(req.body); await sendTestEmail(input.toEmail); res.json({ success: true, data: { sent: true } }) }) satisfies RequestHandler,
   changePassword: (async (req, res) => { const input = changePasswordSchema.parse(req.body); await changeAdminPassword(req.user!.id, input.currentPassword, input.newPassword, req.user!.sessionId); res.json({ success: true, data: { changed: true } }) }) satisfies RequestHandler,
 }
 

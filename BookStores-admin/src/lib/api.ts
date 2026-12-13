@@ -159,8 +159,12 @@ export const adminApi = {
   createEditorial: async (input: Omit<EditorialPost, 'id' | 'createdAt' | 'updatedAt'>) => (await apiClient.post<ApiEnvelope<{ post: EditorialPost }>>('/admin/editorial', input)).data.data.post,
   updateEditorial: async (id: string, input: Partial<Omit<EditorialPost, 'id' | 'createdAt' | 'updatedAt'>>) => (await apiClient.put<ApiEnvelope<{ post: EditorialPost }>>(`/admin/editorial/${id}`, input)).data.data.post,
   deleteEditorial: async (id: string) => apiClient.delete(`/admin/editorial/${id}`),
-  settings: async () => (await apiClient.get<ApiEnvelope<{ settings: Record<string, unknown> }>>('/admin/settings')).data.data.settings,
+  settings: async (): Promise<Record<string, unknown> & { notifications: Record<string, unknown>; emailConfig: { configured: boolean; user?: string; from: string } }> => {
+    const data = (await apiClient.get<ApiEnvelope<{ settings: Record<string, unknown>; emailConfig: { configured: boolean; user?: string; from: string } }>>('/admin/settings')).data.data
+    return { ...data.settings, notifications: data.settings.notifications as Record<string, unknown>, emailConfig: data.emailConfig }
+  },
   saveSettings: async (settings: Record<string, unknown>) => (await apiClient.put<ApiEnvelope<{ settings: Record<string, unknown> }>>('/admin/settings', { settings })).data.data.settings,
+  sendTestEmail: async (toEmail: string) => (await apiClient.post<ApiEnvelope<{ sent: boolean }>>('/admin/settings/test-email', { toEmail })).data.data,
   changeAdminPassword: async (input: { currentPassword: string; newPassword: string }) => apiClient.put('/admin/settings/password', input),
   uploadCover: async (file: File) => {
     const form = new FormData()

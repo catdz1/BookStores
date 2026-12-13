@@ -1,54 +1,72 @@
-# BookStores API
+# BookStores Backend
 
-REST API cho cửa hàng sách trực tuyến BookStores. Backend dùng Node.js, TypeScript, Express, PostgreSQL và Prisma; cung cấp xác thực cookie HttpOnly, catalog, giỏ hàng, đơn hàng COD/VNPay, quản trị, Cloudinary và email Resend.
+REST API cho Hiệu Sách Văn Chương, viết bằng Node.js, Express và TypeScript; dùng PostgreSQL với Prisma ORM và `@prisma/adapter-pg`.
 
-Prisma Client sử dụng PostgreSQL driver adapter (`@prisma/adapter-pg`) và cấu hình CLI ở `prisma.config.ts`.
+## Chức năng
 
-## Yêu cầu
+- Auth cookie HttpOnly, Google OAuth, phân quyền Admin, catalog, giỏ hàng, wishlist, review, newsletter và Góc biên tập.
+- Checkout COD/VNPay, báo giá, khuyến mãi, shipping theo 5 vùng từ Hà Nội, trần phí 35.000đ và mã vận đơn tự sinh.
+- Transaction giữ tồn kho khi tạo đơn; hủy đơn hợp lệ hoàn tồn kho/lượt mã ưu đãi idempotent. VNPay return/IPN xác minh chữ ký và chốt thành công/thất bại.
+- Admin API cho dashboard, sách, đơn hàng, khách hàng, thể loại, bài viết, cấu hình hệ thống và gửi email thử.
+- Gmail SMTP qua Nodemailer: email xác nhận COD/VNPay, email trạng thái giao hàng và đặt lại mật khẩu.
 
-- Node.js 24 LTS và npm
-- Docker Desktop (hoặc PostgreSQL 16 tương thích)
-- Tài khoản nhà cung cấp nếu cần Google OAuth, VNPay, Cloudinary hoặc Resend; các tích hợp này có thể để trống khi phát triển những luồng không dùng chúng.
+## Yêu cầu và chạy local
 
-## Chạy local
+- Node.js 22+ và npm.
+- PostgreSQL local hoặc Docker Desktop.
+
+Tạo `.env` từ `.env.example`, sau đó khởi chạy PostgreSQL và chạy:
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up -d postgres
 npm ci
 npm run db:generate
-npm run db:deploy
+npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-API mặc định chạy tại `http://localhost:4000`; health check: `GET /api/v1/health`. Hãy đặt `JWT_ACCESS_SECRET` trong `.env` thành chuỗi ngẫu nhiên tối thiểu 32 ký tự. Seed tạo catalog mẫu; tài khoản quản trị chỉ được bootstrap khi `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` được cấu hình, mật khẩu tối thiểu 12 ký tự. Không đưa `.env` lên Git.
+API mặc định: `http://localhost:4000/api/v1`; health check: `http://localhost:4000/api/v1/health`.
 
-Để tạo secret cục bộ: `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
+## Biến môi trường
 
-## Lệnh dự án
+Các giá trị sau chỉ là ví dụ placeholder; thay bằng giá trị local riêng. Không đọc/commit `.env` chứa secret.
+
+```dotenv
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<database>?schema=public
+JWT_ACCESS_SECRET=<random-secret-at-least-32-characters>
+JWT_REFRESH_SECRET=<different-random-secret-at-least-32-characters>
+FRONTEND_URL=http://localhost:5173
+STOREFRONT_ORIGIN=http://localhost:5173
+ADMIN_ORIGIN=http://localhost:5174
+GOOGLE_CLIENT_ID=<your-google-oauth-client-id>
+VNPAY_TMN_CODE=<your-vnpay-sandbox-terminal-code>
+VNPAY_HASH_SECRET=<your-vnpay-sandbox-hmac-secret>
+CLOUDINARY_CLOUD_NAME=<your-cloud-name>
+CLOUDINARY_API_KEY=<your-cloudinary-api-key>
+CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-16-char-app-password
+EMAIL_FROM="BookStores <your-email@gmail.com>"
+```
+
+Gmail cần bật **2-Step Verification** và tạo **App Password 16 ký tự** trong cài đặt tài khoản Google; không dùng mật khẩu đăng nhập thường. `EMAIL_FROM` có thể để trống để tự ghép `BookStores <SMTP_USER>`. Nếu thiếu `SMTP_USER` hoặc `SMTP_PASS`, Backend log `[Email Fallback]`; luồng đặt đơn vẫn tiếp tục nhưng email không được gửi. Email thử nghiệm trong Admin sẽ báo lỗi cấu hình nếu chưa có đủ thông tin.
+
+`VNPAY_RETURN_URL` trỏ về `/payment/vnpay-return` của Storefront; cấu hình IPN URL tại VNPay là `https://<api-host>/api/v1/payments/vnpay/ipn`. Kết quả chỉ được chấp nhận sau khi kiểm tra HMAC-SHA512.
+
+## Scripts
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `npm run dev` | Chạy API với tự tải lại bằng `tsx` |
+| `npm run dev` | Phát triển với `tsx watch` |
 | `npm run db:generate` | Sinh Prisma Client |
-| `npm run db:migrate` | Tạo migration khi phát triển schema |
+| `npm run db:migrate` | Tạo/áp dụng migration trong môi trường phát triển |
 | `npm run db:deploy` | Áp dụng migration đã commit |
-| `npm run db:seed` | Nạp catalog và tùy chọn bootstrap admin |
-| `npm run lint` | Kiểm tra quy tắc mã nguồn |
+| `npm run db:seed` | Seed catalog và bootstrap Admin theo cấu hình |
+| `npm test` | Chạy unit tests |
 | `npm run typecheck` | Kiểm tra TypeScript |
-| `npm run build` | Tạo `dist/` để chạy production |
+| `npm run build` | Build vào `dist/` |
 | `npm start` | Chạy bản build |
 
-## Cấu hình
-
-Sao chép `.env.example` và điền giá trị phù hợp. Các biến bắt buộc và tùy chọn được kiểm tra lúc khởi động trong `src/config/env.ts`. Khi dùng VNPay, khai báo return URL `/payment/vnpay-return` cho Storefront và IPN URL `https://<api-host>/api/v1/payments/vnpay/ipn` trong hệ thống merchant. Backend chỉ ghi nhận kết quả sau khi xác minh chữ ký HMAC-SHA512 và số tiền giao dịch.
-
-Xem [API](docs/api.md) và [hướng dẫn triển khai](docs/deployment.md) để biết endpoint, cấu hình cookie giữa hai origin và checklist đưa dịch vụ lên hosting.
-
-## Bảo mật và dữ liệu
-
-- Giá, giảm giá, phí giao hàng, tồn kho và trạng thái thanh toán được tính/kiểm soát ở backend.
-- Không thu thập dữ liệu thẻ. COD và VNPay là hai phương thức thanh toán được hỗ trợ.
-- Cookie đăng nhập là HttpOnly; production bật Secure. Khi hai ứng dụng nằm trên các site khác nhau, cấu hình cookie `SameSite=None`, HTTPS và domain phù hợp.
-- Các thư mục bí mật, file `.env`, khóa, chứng thư, database local và thư mục build đã được `.gitignore` loại trừ. `.env.example` chỉ chứa tên biến và giá trị mẫu.
+Xem [API docs](docs/api.md) và [hướng dẫn triển khai](docs/deployment.md). Production cần HTTPS, CORS allowlist chính xác, JWT secret riêng và secret manager.

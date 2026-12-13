@@ -12,6 +12,7 @@ import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.s
 import { reserveOrderInventory, restoreOrderInventory } from '../orders/order-inventory.js'
 import { calculateShippingFee } from '../../services/shipping.service.js'
 import { initialShipmentFields } from '../../services/tracking-code.js'
+import { sendOrderConfirmationEmail } from '../../services/email.service.js'
 
 const orderInclude = { items: { include: { book: { select: { isbn: true } } } }, payment: true, user: { select: { id: true, email: true, fullName: true, phone: true } }, notes: { orderBy: { createdAt: 'desc' as const } } }
 const VIETNAM_TIME_ZONE = 'Asia/Ho_Chi_Minh'
@@ -306,6 +307,12 @@ export async function createAdminOrder(input: {
       })
       throw new HttpError(502, 'Không thể tạo liên kết VNPay. Hãy thử lại hoặc chọn COD.', 'VNPAY_CREATE_FAILED')
     }
+  }
+  if (order.paymentMethod === PaymentMethod.COD) {
+    void prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } }).then((emailSettings) => {
+      const options = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
+      if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(order.user.email, order).catch((error) => console.error('Admin order confirmation email failed', error))
+    }).catch((error) => console.error('Admin order email settings lookup failed', error))
   }
   return order
 }

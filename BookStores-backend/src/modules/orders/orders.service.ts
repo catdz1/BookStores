@@ -3,7 +3,7 @@ import { OrderStatus, PaymentMethod, PaymentStatus, Prisma } from '../../generat
 import { env, hasVnpayConfig } from '../../config/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
-import { sendOrderEmail } from '../../services/resend.service.js'
+import { sendOrderConfirmationEmail, sendOrderShippingEmail } from '../../services/email.service.js'
 import { calculateDiscount } from '../promotions/promotions.service.js'
 import { effectiveBookPrice } from '../../lib/book-pricing.js'
 import { buildVnpayPaymentUrl } from '../../services/vnpay.service.js'
@@ -107,9 +107,12 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
     }
   }
 
-  const emailSettings = await prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } })
-  const emailOptions = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
-  if (emailOptions.autoOrderEmail !== false) try { await sendOrderEmail(order.user.email, order.orderNumber, order.totalVnd) } catch (error) { console.error('Order confirmation email failed', error) }
+  if (order.paymentMethod === PaymentMethod.COD) {
+    void prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } }).then((emailSettings) => {
+      const options = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
+      if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(order.user.email, order).catch((error) => console.error('Order confirmation email failed', error))
+    }).catch((error) => console.error('Order email settings lookup failed', error))
+  }
   return order
 }
 
@@ -201,7 +204,7 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
     const actualCarrier = existing.carrierName ?? resolveCarrier('SYSTEM_DEFAULT', existing.province)
     const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date(), paymentStatus: cancellationPaymentStatus } : {}), ...(nextStatus === OrderStatus.SHIPPED && !existing.trackingCode ? { carrierName: actualCarrier, trackingCode: generateTrackingCode(actualCarrier) } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: deliveredAt } : {}) } })
     if (changed.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'ORDER_STATUS_CONFLICT')
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true } })
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { email: true } } } })
     if (nextStatus === OrderStatus.CANCELLED) {
       if (existing.inventoryReservedAt) await restoreOrderInventory(tx, existing.items)
       await releasePromotionUsage(tx, existing.promotionId)
@@ -216,6 +219,7 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
     }
     throw error
   })
+  if (nextStatus === OrderStatus.SHIPPED) void sendOrderShippingEmail(updated.user.email, updated).catch((error) => console.error('Order shipping email failed', error))
   return updated
 }
 
@@ -241,18 +245,24 @@ export async function expirePendingPayments() {
 }
 
 export async function markOrderPaid(orderId: string, reference: string, eventId: string, payload?: Prisma.InputJsonValue) {
-  await prisma.$transaction(async (tx) => {
+  const confirmation = await prisma.$transaction(async (tx) => {
     const existingEvent = await tx.paymentEvent.findUnique({ where: { providerEventId: eventId }, select: { id: true } })
-    if (existingEvent) return
+    if (existingEvent) return null
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true } })
     if (!order?.payment) throw new HttpError(404, 'Không tìm thấy giao dịch.', 'PAYMENT_NOT_FOUND')
     const now = new Date()
     await tx.paymentEvent.create({ data: { paymentId: order.payment.id, providerEventId: eventId, payload: payload ?? { reference } } })
-    if (order.paymentStatus !== PaymentStatus.PAID) {
-      await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.PAID, providerRef: reference, paidAt: now, lastWebhookAt: now } })
-      await tx.order.update({ where: { id: order.id }, data: { paymentStatus: PaymentStatus.PAID, paidAt: now, ...(order.status === OrderStatus.PENDING_PAYMENT ? { status: OrderStatus.PLACED } : {}) } })
-    }
+    if (order.paymentStatus === PaymentStatus.PAID) return null
+    await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.PAID, providerRef: reference, paidAt: now, lastWebhookAt: now } })
+    await tx.order.update({ where: { id: order.id }, data: { paymentStatus: PaymentStatus.PAID, paidAt: now, ...(order.status === OrderStatus.PENDING_PAYMENT ? { status: OrderStatus.PLACED } : {}) } })
+    return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { email: true } } } })
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  if (confirmation) {
+    void prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } }).then((emailSettings) => {
+      const options = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
+      if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(confirmation.user.email, confirmation).catch((error) => console.error('VNPay order confirmation email failed', error))
+    }).catch((error) => console.error('VNPay order email settings lookup failed', error))
+  }
 }
 
 export async function markOrderPaymentFailed(orderId: string, reference: string, eventId: string, payload: Prisma.InputJsonValue, reason: string) {

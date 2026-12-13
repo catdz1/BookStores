@@ -44,6 +44,7 @@ router.delete('/editorial/:id', adminController.deleteEditorial)
 
 router.get('/settings', adminController.settings)
 router.put('/settings', adminController.updateSettings)
+router.post('/settings/test-email', adminController.testEmail)
 router.put('/settings/password', adminController.changePassword)
 
 export default router

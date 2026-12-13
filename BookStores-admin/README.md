@@ -1,22 +1,18 @@
 # Hiệu Sách Văn Chương — Admin Portal
 
-Cổng quản trị độc lập dành cho nhân viên vận hành Hiệu Sách Văn Chương. Ứng dụng React/TypeScript gọi REST API của `BookStores-backend` và xác thực phiên quản trị bằng HttpOnly cookie.
+Cổng quản trị độc lập dùng React, TypeScript và Vite, gọi REST API của `BookStores-backend`. Admin chạy trên cổng **5174** và chỉ tài khoản có role `ADMIN` được truy cập.
 
 ## Chức năng
 
-- Dashboard theo dõi doanh thu, đơn hàng đã giao, đơn chờ xử lý và cảnh báo tồn kho.
-- Quản lý sách, giá, ảnh, tồn kho và thể loại.
-- Tạo, tra cứu và cập nhật tiến trình đơn hàng; lưu ghi chú nội bộ và thông tin vận chuyển.
-- Quản lý khách hàng, bài viết Góc biên tập và cài đặt cửa hàng.
-- Đặt lịch tự động bật chế độ bảo trì và cấu hình ngưỡng cảnh báo tồn kho.
+- Dashboard và biểu đồ doanh thu/số đơn theo tuần, tháng, năm; doanh thu và đơn hoàn thành chỉ tính đơn `DELIVERED`.
+- Quản lý catalog, giá, ảnh, tồn kho, thể loại, khách hàng, đơn hàng và Góc biên tập.
+- Theo dõi đơn tự làm mới định kỳ; cảnh báo đơn VNPay tự hủy. Quản lý trạng thái giao hàng, mã vận đơn đã tạo khi đặt và ghi chú nội bộ.
+- Cấu hình cửa hàng, vận chuyển, thanh toán, ngưỡng tồn kho và lịch bảo trì.
+- Xem trạng thái Gmail SMTP và gửi email kiểm thử từ trang Cài đặt.
 
-## Yêu cầu
+## Yêu cầu và chạy local
 
-- Node.js 22 trở lên và npm.
-- `BookStores-backend` đang chạy tại `http://localhost:4000`.
-- Tài khoản có role `ADMIN` đã được tạo trong PostgreSQL.
-
-## Chạy local
+Cần Node.js 22+, npm, Backend tại `http://localhost:4000` và tài khoản Admin đã bootstrap trong Backend.
 
 ```powershell
 Copy-Item .env.example .env
@@ -24,42 +20,26 @@ npm ci
 npm run dev
 ```
 
-Vite chạy cố định tại **http://localhost:5174**. API mặc định là `http://localhost:4000/api/v1`.
+Vite chạy tại `http://localhost:5174`.
 
-### Biến môi trường
+## Cấu hình
 
-| Biến | Giá trị local | Mục đích |
-| --- | --- | --- |
-| `VITE_API_BASE_URL` | `http://localhost:4000/api/v1` | Địa chỉ REST API của Backend. |
-| `VITE_APP_ROLE` | `admin` | Đánh dấu request thuộc Admin Portal. |
-
-Các biến `VITE_` được nhúng công khai vào bundle trình duyệt. Không đặt database URL, JWT secret, VNPay key, Cloudinary secret hoặc Resend key ở đây; các thông tin đó chỉ cấu hình trong Backend.
-
-## Tài khoản quản trị seed
-
-Seed đọc `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` từ `BookStores-backend/.env`. Mẫu mặc định đặt email là `admin@example.com`, còn mật khẩu để trống có chủ đích nên **chưa tạo tài khoản** cho đến khi bạn tự đặt mật khẩu dài ít nhất 12 ký tự trong `.env` backend.
-
-```powershell
-cd ..\BookStores-backend
-Copy-Item .env.example .env
-# Điền DATABASE_URL, JWT_ACCESS_SECRET và BOOTSTRAP_ADMIN_PASSWORD trong .env
-npm ci
-npm run db:generate
-npm run db:migrate
-npm run db:seed
+```dotenv
+VITE_API_BASE_URL=http://localhost:4000/api/v1
+VITE_APP_ROLE=admin
 ```
 
-Không có mật khẩu quản trị dùng chung được lưu trong repository. Đăng nhập bằng email và mật khẩu bootstrap; backend chỉ cấp quyền nếu tài khoản có role `ADMIN`.
+Không đặt `DATABASE_URL`, JWT secret, Gmail App Password, VNPay secret hay Cloudinary secret trong ứng dụng Admin. Mọi biến `VITE_` được đưa vào bundle trình duyệt.
 
-## Lệnh dự án
+Tài khoản quản trị được bootstrap từ các placeholder `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` trong cấu hình Backend; không có mật khẩu Admin thật được lưu trong tài liệu này. Gmail SMTP được cấu hình ở Backend bằng App Password Google, không phải mật khẩu đăng nhập thông thường.
+
+## Scripts
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `npm run dev` | Chạy máy chủ phát triển Vite trên cổng 5174. |
-| `npm run typecheck` | Kiểm tra kiểu TypeScript. |
-| `npm run build` | Kiểm tra kiểu và tạo static bundle trong `dist/`. |
-| `npm run preview` | Xem trước bản build local. |
+| `npm run dev` | Chạy Vite cố định tại cổng 5174 |
+| `npm run typecheck` | Kiểm tra TypeScript |
+| `npm run build` | Kiểm tra kiểu và build `dist/` |
+| `npm run preview` | Xem trước bản build |
 
-## Triển khai
-
-Xem [hướng dẫn triển khai Admin Portal](docs/deployment.md). Repository cung cấp hướng dẫn build; ứng dụng chưa được deploy production.
+Admin hiện không khai báo test script riêng. Xem [hướng dẫn triển khai](docs/deployment.md) và README gốc để cấu hình monorepo.

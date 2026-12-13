@@ -6,7 +6,7 @@ import { env } from '../../config/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
 import { Prisma } from '../../generated/prisma/client.js'
-import { sendPasswordResetEmail } from '../../services/resend.service.js'
+import { sendPasswordResetEmail } from '../../services/email.service.js'
 import { clearSessionCookies, createSession, getClientApp, getSessionCookieNames, publicUser, refreshSession, revokeSession } from '../../middleware/verify-token.js'
 import { changePasswordSchema, googleSchema, loginSchema, registerSchema, resetPasswordSchema, resetRequestSchema } from './auth.schemas.js'
 

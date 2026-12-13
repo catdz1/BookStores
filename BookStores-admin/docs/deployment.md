@@ -24,7 +24,7 @@ Khai báo các biến sau trong phần Environment Variables của hosting cho m
 | `VITE_API_BASE_URL` | `https://api.example.com/api/v1` | URL public của REST API, gồm `/api/v1`. |
 | `VITE_APP_ROLE` | `admin` | Giữ đúng giá trị này để request được nhận diện là Admin Portal. |
 
-Build lại sau mỗi lần thay đổi biến `VITE_`, vì Vite đóng gói chúng vào JavaScript tĩnh. Không khai báo `DATABASE_URL`, JWT secret, VNPay, Cloudinary hay Resend credential ở hosting Frontend/Admin; các secret đó chỉ được cấu hình trong môi trường Backend.
+Build lại sau mỗi lần thay đổi biến `VITE_`, vì Vite đóng gói chúng vào JavaScript tĩnh. Không khai báo `DATABASE_URL`, JWT secret, VNPay, Cloudinary hay Gmail SMTP credential ở hosting Frontend/Admin; các secret đó chỉ được cấu hình trong môi trường Backend.
 
 ## Cấu hình Backend, CORS và phiên đăng nhập
 

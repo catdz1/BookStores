@@ -23,8 +23,11 @@ const schema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional().or(z.literal('')),
   CLOUDINARY_API_KEY: z.string().optional().or(z.literal('')),
   CLOUDINARY_API_SECRET: z.string().optional().or(z.literal('')),
-  RESEND_API_KEY: z.string().optional().or(z.literal('')),
-  EMAIL_FROM: z.string().default('BookStores <no-reply@example.com>'),
+  SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_USER: z.string().trim().email().optional().or(z.literal('')),
+  SMTP_PASS: z.string().optional().or(z.literal('')),
+  EMAIL_FROM: z.string().trim().optional().or(z.literal('')),
   SHIPPING_FEE_VND: z.coerce.number().int().nonnegative().default(30_000),
   FREE_SHIPPING_THRESHOLD_VND: z.coerce.number().int().nonnegative().default(500_000),
 })
@@ -62,7 +65,9 @@ export const env = {
   CLOUDINARY_CLOUD_NAME: parsed.data.CLOUDINARY_CLOUD_NAME || undefined,
   CLOUDINARY_API_KEY: parsed.data.CLOUDINARY_API_KEY || undefined,
   CLOUDINARY_API_SECRET: parsed.data.CLOUDINARY_API_SECRET || undefined,
-  RESEND_API_KEY: parsed.data.RESEND_API_KEY || undefined,
+  SMTP_USER: parsed.data.SMTP_USER || undefined,
+  SMTP_PASS: parsed.data.SMTP_PASS || undefined,
+  EMAIL_FROM: parsed.data.EMAIL_FROM || (parsed.data.SMTP_USER ? `BookStores <${parsed.data.SMTP_USER}>` : 'BookStores <no-reply@example.com>'),
 } as const
 
 export function hasVnpayConfig() {
@@ -71,4 +76,8 @@ export function hasVnpayConfig() {
 
 export function hasCloudinaryConfig() {
   return Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET)
+}
+
+export function hasEmailConfig() {
+  return Boolean(env.SMTP_USER && env.SMTP_PASS)
 }

@@ -24,7 +24,7 @@ Tài liệu này mô tả cấu hình cho một dịch vụ Node.js và PostgreS
 - Cấu hình `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL` và `VNPAY_RETURN_URL` ở Backend. Dùng sandbox URL khi thử nghiệm; đặt return URL tới `https://<storefront-host>/payment/vnpay-return` và cấu hình IPN URL `https://<api-host>/api/v1/payments/vnpay/ipn` trong VNPay.
 - Trong Google OAuth, thêm origin frontend làm authorized JavaScript origin và dùng cùng Client ID ở `GOOGLE_CLIENT_ID` backend cùng `VITE_GOOGLE_CLIENT_ID` frontend.
 - Cấu hình Cloudinary credential ở backend; chỉ backend nhận API secret.
-- Xác minh domain gửi thư và cấu hình `RESEND_API_KEY` cùng `EMAIL_FROM`. Luồng reset password cần email hoạt động.
+- Xác minh domain gửi thư và cấu hình `SMTP_USER / SMTP_PASS` cùng `EMAIL_FROM`. Luồng reset password cần email hoạt động.
 - Nếu provider credentials không được cấu hình, các route cần provider sẽ báo lỗi có kiểm soát; COD và catalog vẫn dùng được.
 
 ## Release checklist
@@ -34,3 +34,7 @@ Tài liệu này mô tả cấu hình cho một dịch vụ Node.js và PostgreS
 - Kiểm tra URL webhook, frontend origin, HTTPS và chế độ cookie trên staging trước release.
 - Theo dõi thanh toán webhook và công việc tự hủy thanh toán chờ quá hạn; cấu hình restart policy cho dịch vụ.
 - Thiết lập backup, restore drill, cảnh báo lỗi và quy trình xử lý lộ secret.
+
+### Gmail SMTP
+
+Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER` to the sending Gmail address, and `SMTP_PASS` to a Google App Password (not the regular account password). Gmail requires 2-Step Verification before an App Password can be created. `EMAIL_FROM` is optional; by default the backend uses `BookStores <SMTP_USER>`. Keep these credentials only in the backend environment and never commit them.

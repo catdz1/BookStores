@@ -1,6 +1,6 @@
 # Hiệu Sách Văn Chương
 
-Nền tảng thương mại điện tử nhà sách trực tuyến, tổ chức theo monorepo với ba ứng dụng độc lập: cửa hàng dành cho độc giả, cổng quản trị và REST API.
+Monorepo mô phỏng một nền tảng thương mại điện tử bán sách, gồm Storefront cho độc giả, Admin Portal độc lập và REST API. Dự án chạy local hoặc bằng Docker Compose; chưa triển khai production.
 
 | Ứng dụng | Thư mục | Địa chỉ local |
 | --- | --- | --- |
@@ -10,94 +10,132 @@ Nền tảng thương mại điện tử nhà sách trực tuyến, tổ chức 
 
 ## Công nghệ
 
-- **Storefront và Admin:** React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Hook Form, Zod và Lucide React.
-- **Backend:** Node.js, Express, TypeScript (`tsx`), PostgreSQL và Prisma ORM.
-- **Tích hợp:** JWT Access/Refresh Token trong HttpOnly Cookie, cookie tách biệt theo ứng dụng, Google OAuth, VNPay, Cloudinary và Resend.
+- **Storefront/Admin:** React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Zustand, Axios, React Hook Form, Zod và Lucide React.
+- **Backend:** Node.js, Express, TypeScript, PostgreSQL và Prisma ORM.
+- **Tích hợp:** JWT Access/Refresh Token trong HttpOnly cookie tách riêng cho Storefront/Admin, Google OAuth, VNPay Sandbox, Cloudinary và Gmail SMTP qua Nodemailer.
 
-## Tính năng
+## Tính năng chính
 
-### Cửa hàng — Storefront
+### Storefront
 
-- Duyệt, tìm kiếm, lọc và xem chi tiết sách; hiển thị đánh giá, danh mục và bài viết biên tập.
-- Danh sách yêu thích, giỏ hàng, báo giá, mã giảm giá, thanh toán COD/VNPay và theo dõi đơn trong tài khoản.
-- Đồng bộ phí vận chuyển, phương thức thanh toán và thông tin hiệu sách từ cài đặt công khai.
+- Trang chủ, catalog, tìm kiếm, lọc theo thể loại/giá/đánh giá/ngôn ngữ/định dạng, chi tiết sách, đánh giá và Góc biên tập.
+- Giỏ hàng, yêu thích, tài khoản, lịch sử đơn hàng, địa chỉ giao hàng và đổi mật khẩu.
+- Checkout yêu cầu chọn phương thức thanh toán: COD hoặc VNPay; VNPay hỗ trợ return/IPN có xác minh chữ ký, tự động hủy giao dịch thất bại và xử lý lặp an toàn.
+- Khách chọn `Mặc định theo hệ thống`, GHTK, J&T Express, Viettel Post hoặc GHN. Phí tính theo 5 vùng tỉnh/thành từ Hà Nội, có mức trần 35.000đ và miễn phí theo ngưỡng cài đặt. Hệ thống tạo mã vận đơn khi lập đơn.
+- Cài đặt công khai đồng bộ phí giao hàng, phương thức thanh toán, liên hệ hiệu sách và chế độ/lịch bảo trì.
 
-### Cổng Quản trị — Admin Portal
+### Admin Portal
 
-- Dashboard, quản lý sách/tồn kho, đơn hàng, khách hàng, thể loại, bài viết biên tập và cấu hình cửa hàng.
-- Hỗ trợ điều chỉnh trạng thái đơn, ghi chú nội bộ, thông tin giao hàng và ngưỡng cảnh báo tồn kho.
-- Doanh thu và tổng đơn hoàn thành chỉ tính đơn `DELIVERED`; đơn `PENDING` được theo dõi riêng để xử lý.
-- Đặt lịch tự động bật chế độ bảo trì; quản trị viên vẫn có thể truy cập để tắt bảo trì.
+- Dashboard với biểu đồ kết hợp doanh thu và số đơn theo tuần này, tháng này, năm nay; chỉ đơn `DELIVERED` được tính vào doanh thu và tổng đơn hoàn thành.
+- Quản lý sách, tồn kho, thể loại, đơn hàng, khách hàng, bài biên tập và cài đặt cửa hàng.
+- Danh sách/chi tiết đơn tự làm mới định kỳ; Admin nhận cảnh báo khi giao dịch VNPay dẫn tới đơn tự hủy. Hủy đơn hợp lệ hoàn tồn kho và lượt dùng mã giảm giá trong transaction.
+- Cấu hình ngưỡng tồn kho, phí giao hàng, phương thức thanh toán và lịch bảo trì; có thể kiểm tra email SMTP ngay từ trang Cài đặt.
 
-### Bảo mật và đồng bộ
+### Email và bảo mật
 
-- Access Token ngắn hạn và Refresh Token, lưu bằng HttpOnly Session Cookie; phiên Storefront và Admin được phân tách.
-- Middleware xác thực và phân quyền Admin trên API quản trị.
-- Giữ tồn kho trong transaction khi tạo đơn để tránh bán vượt số lượng; hoàn kho trong transaction khi hủy đơn hợp lệ.
-- Lịch bảo trì được backend kích hoạt khi đến hạn; storefront tự làm mới trạng thái mà không cần tải lại trang.
+- Gmail SMTP gửi thư HTML xác nhận đơn COD, xác nhận sau khi VNPay thanh toán thành công, cập nhật khi đơn bắt đầu giao và đặt lại mật khẩu.
+- Nếu thiếu `SMTP_USER` hoặc `SMTP_PASS`, service dùng fallback ghi log để không chặn luồng giao dịch local/CI. Muốn nhận email thật, cần cấu hình App Password Google.
+- Cookie HttpOnly, Access Token/Refresh Token và phiên Storefront/Admin tách biệt; API Admin yêu cầu role `ADMIN`.
+- Tồn kho được giữ trong transaction khi tạo đơn để tránh bán vượt kho; hủy đơn hoàn kho an toàn và idempotent.
 
-## Cấu trúc monorepo
+## Cấu trúc
 
 ```text
 BookStores/
 ├── .github/workflows/ci.yml
 ├── docker-compose.yml
-├── BookStores-admin/
 ├── BookStores-backend/
 ├── BookStores-frontend/
-└── README.md
+└── BookStores-admin/
 ```
 
-Mỗi ứng dụng có `package.json`, lockfile và `.env.example` riêng. `.env` cục bộ bị Git bỏ qua; không đưa khóa bí mật hoặc thông tin xác thực vào repository.
+Mỗi ứng dụng có `package.json`, lockfile và `.env.example`. Không commit `.env` hoặc thông tin xác thực.
 
-## Chạy nhanh toàn bộ hệ thống bằng Docker
+## Cấu hình môi trường
 
-Cài Docker Desktop, mở Docker Engine rồi chạy duy nhất lệnh sau tại thư mục gốc `BookStores`:
+Các giá trị dưới đây là placeholder. Tạo `.env` từ `.env.example` tương ứng và chỉ điền secret trong máy local hoặc secret manager; không commit file `.env`.
+
+### Backend (`BookStores-backend/.env`)
+
+```dotenv
+NODE_ENV=development
+PORT=4000
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<database>?schema=public
+FRONTEND_URL=http://localhost:5173
+STOREFRONT_ORIGIN=http://localhost:5173
+ADMIN_ORIGIN=http://localhost:5174
+CORS_ORIGINS=http://localhost:5173,http://localhost:5174
+COOKIE_SECURE=false
+JWT_ACCESS_SECRET=<random-secret-at-least-32-characters>
+JWT_REFRESH_SECRET=<different-random-secret-at-least-32-characters>
+BOOTSTRAP_ADMIN_EMAIL=your-admin@example.com
+BOOTSTRAP_ADMIN_PASSWORD=<your-local-admin-password>
+GOOGLE_CLIENT_ID=<your-google-oauth-client-id>
+VNPAY_TMN_CODE=<your-vnpay-sandbox-terminal-code>
+VNPAY_HASH_SECRET=<your-vnpay-sandbox-hmac-secret>
+VNPAY_URL=https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
+VNPAY_RETURN_URL=http://localhost:5173/payment/vnpay-return
+CLOUDINARY_CLOUD_NAME=<your-cloud-name>
+CLOUDINARY_API_KEY=<your-cloudinary-api-key>
+CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-16-char-app-password
+EMAIL_FROM="BookStores <your-email@gmail.com>"
+SHIPPING_FEE_VND=30000
+FREE_SHIPPING_THRESHOLD_VND=500000
+```
+
+Để bật Gmail SMTP, bật **2-Step Verification** cho tài khoản Google rồi tạo **App Password 16 ký tự**. Dùng App Password ở `SMTP_PASS`, không dùng mật khẩu đăng nhập Google. Nếu để trống `SMTP_USER` hoặc `SMTP_PASS`, email chuyển sang fallback ghi log và không chặn luồng đặt đơn; email thực tế sẽ không được gửi. `EMAIL_FROM` có thể bỏ trống để Backend tự ghép `BookStores <SMTP_USER>`.
+
+Google OAuth, VNPay, Cloudinary và SMTP có thể để trống nếu không dùng tích hợp tương ứng. Không bao giờ đưa credential vào biến `VITE_`.
+
+### Storefront và Admin
+
+`BookStores-frontend/.env`:
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:4000/api/v1
+VITE_GOOGLE_CLIENT_ID=<your-google-oauth-client-id>
+```
+
+`BookStores-admin/.env`:
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:4000/api/v1
+VITE_APP_ROLE=admin
+```
+
+Các biến `VITE_` được đóng gói công khai trong trình duyệt; chỉ dùng cho cấu hình không bí mật.
+
+## Chạy nhanh bằng Docker
+
+Cài Docker Desktop, mở Docker Engine và chạy từ thư mục gốc:
 
 ```powershell
 docker compose up --build -d
 ```
 
-Compose tự khởi chạy PostgreSQL, chạy migration và dữ liệu seed ở Backend, rồi phục vụ hai giao diện bằng Nginx. Lần đầu có thể mất vài phút để tải image và build.
-Hãy dừng các dịch vụ local đang chiếm cổng `5432`, `4000`, `5173` hoặc `5174` trước khi chạy Compose.
-
-| Ứng dụng | Địa chỉ |
+| Dịch vụ | Địa chỉ |
 | --- | --- |
-| Cửa hàng Storefront | http://localhost:5173 |
-| Cổng Admin | http://localhost:5174 |
-| Backend API health check | http://localhost:4000/api/v1/health |
+| Storefront | http://localhost:5173 |
+| Admin Portal | http://localhost:5174 |
+| Backend health | http://localhost:4000/api/v1/health |
 
-Tài khoản Admin local mặc định: **`admin@example.com`** / **`BookStoresAdmin!2026`**. Đây là thông tin demo dùng riêng cho máy local; hãy đổi trước khi đưa hệ thống ra môi trường công khai. Google OAuth, VNPay, Cloudinary và Resend chưa được cấu hình mặc định; có thể thêm giá trị vào file `.env` ở thư mục gốc trước khi chạy Compose.
+Compose khởi chạy PostgreSQL, chạy migration/seed Backend và phục vụ hai SPA qua Nginx. Có thể đặt các biến muốn ghi đè trong `.env` gốc (dùng placeholder trong tài liệu, không commit giá trị thật). Tài khoản bootstrap Admin được điều khiển bởi `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` trong cấu hình Compose.
+
+Dừng dịch vụ:
 
 ```powershell
 docker compose down
 ```
 
-Lệnh trên dừng các container nhưng giữ dữ liệu PostgreSQL trong volume `postgres_data`. Chỉ dùng `docker compose down -v` nếu muốn xóa toàn bộ database local.
+Lệnh này giữ volume PostgreSQL. Chỉ dùng `docker compose down -v` nếu muốn xóa dữ liệu local.
 
-Compose đặt `COOKIE_SECURE=false` để HttpOnly cookie hoạt động trên localhost HTTP. Khi triển khai sau HTTPS, đặt `COOKIE_SECURE=true`, thay hai JWT secret và mật khẩu bootstrap bằng giá trị riêng. Các tên biến JWT theo cấu hình Backend là `JWT_ACCESS_SECRET` và `JWT_REFRESH_SECRET`.
+## Chạy từng dịch vụ local
 
-## Chạy local
-
-### Yêu cầu
-
-- Node.js 22 và npm.
-- PostgreSQL đang chạy; tạo database, ví dụ `bookstores_dev`.
-- PowerShell có thể dùng `npm.cmd` nếu execution policy chặn `npm.ps1`.
-
-### 1. Cấu hình môi trường
-
-Trong từng thư mục dự án, sao chép `.env.example` thành `.env`:
-
-```powershell
-Copy-Item BookStores-backend/.env.example BookStores-backend/.env
-Copy-Item BookStores-frontend/.env.example BookStores-frontend/.env
-Copy-Item BookStores-admin/.env.example BookStores-admin/.env
-```
-
-Điền `DATABASE_URL`, các secret JWT và thông tin bootstrap Admin trong `BookStores-backend/.env`. Google OAuth, VNPay, Cloudinary và Resend là các tích hợp tùy chọn; thêm thông tin tương ứng nếu muốn sử dụng. Frontend cần `VITE_GOOGLE_CLIENT_ID` để bật đăng nhập Google.
-
-### 2. Cài dependency, tạo Prisma Client và khởi tạo database
+Yêu cầu Node.js 22+ và PostgreSQL. Tại từng thư mục ứng dụng, cài dependencies bằng `npm ci` (hoặc `npm install` nếu đang thay đổi dependencies). Với Backend, trước hết sao chép `.env.example` thành `.env`, điền `DATABASE_URL` và JWT secret placeholder riêng của bạn, sau đó:
 
 ```powershell
 cd BookStores-backend
@@ -105,13 +143,10 @@ npm ci
 npm run db:generate
 npm run db:migrate
 npm run db:seed
+npm run dev
 ```
 
-Chạy `npm run db:seed` trên database local sẽ nạp dữ liệu mẫu của dự án và tài khoản quản trị theo cấu hình bootstrap trong `.env`.
-
-### 3. Cài dependency cho giao diện
-
-Mở hai terminal riêng:
+Chạy Storefront và Admin trong các terminal riêng:
 
 ```powershell
 cd BookStores-frontend
@@ -125,29 +160,12 @@ npm ci
 npm run dev
 ```
 
-Khởi chạy backend bằng terminal thứ tư:
+Backend scripts bổ sung: `npm run db:deploy` áp dụng migration đã commit; `npm test` chạy unit tests; `npm run typecheck` và `npm run build` kiểm tra kiểu và build. Storefront có `npm run test:copy`, `npm run typecheck` và `npm run build`. Admin có `npm run typecheck` và `npm run build`.
 
-```powershell
-cd BookStores-backend
-npm run dev
-```
+## CI
 
-Mở Storefront tại `http://localhost:5173` và Admin tại `http://localhost:5174`. API mặc định ở `http://localhost:4000/api/v1`.
-
-## Kiểm tra và CI
-
-Các lệnh kiểm tra tại từng ứng dụng:
-
-```sh
-npm run typecheck
-npm run build
-```
-
-Workflow tại `.github/workflows/ci.yml` chạy ba job song song cho Backend, Storefront và Admin khi push hoặc tạo pull request vào `main`. Job Backend tạo Prisma Client trước khi kiểm tra kiểu và build.
+GitHub Actions tại `.github/workflows/ci.yml` chạy các job Backend, Storefront và Admin khi push hoặc pull request vào `main`. Backend tạo Prisma Client trước khi typecheck/build; các dự án chạy kiểm tra phù hợp với scripts hiện có.
 
 ## Triển khai
 
-- Triển khai Backend như một Node.js service, cấp PostgreSQL managed và thiết lập các biến môi trường production; chạy `npm run db:deploy` trước khi mở lưu lượng.
-- Build Storefront và Admin thành static assets bằng `npm run build`, sau đó phục vụ trên static hosting/CDN. Cấu hình API URL production qua biến `VITE_API_BASE_URL` lúc build.
-- Cấu hình CORS, HTTPS và domain cookie phù hợp với domain thực tế của các ứng dụng. Thiết lập callback/origin cho Google OAuth, VNPay return URL và VNPay IPN URL nếu bật các tích hợp này.
-- Repository này mới cung cấp mã nguồn và CI; chưa triển khai lên môi trường production.
+Tài liệu hướng dẫn nằm trong `BookStores-backend/docs/deployment.md`, `BookStores-frontend/docs/deployment.md` và `BookStores-admin/docs/deployment.md`. Cần cấu hình HTTPS, CORS/origin, cookie, callback VNPay và secret production riêng. Dự án hiện chưa được triển khai lên production.
