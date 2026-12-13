@@ -78,8 +78,8 @@ function AppRoutes() {
 
 function MaintenanceScreen({ settings, onRetry, isChecking }: { settings: PublicStoreSettings; onRetry: () => void; isChecking: boolean }) {
   return <main className="grid min-h-screen place-items-center bg-background px-5 py-12 text-foreground">
-    <section className="w-full max-w-2xl border border-[#d6c7b2] bg-card px-6 py-10 text-center sm:px-12 sm:py-14">
-      <span className="mx-auto grid size-14 place-items-center border border-[#d6c7b2] bg-subtle text-primary"><BookOpen size={25}/></span>
+    <section className="w-full max-w-2xl border border-[#d6c7b2] bg-card px-6 py-10 text-center sm:px-12 sm:py-14 rounded-xl">
+      <span className="mx-auto grid size-14 place-items-center border border-[#d6c7b2] bg-subtle text-primary rounded-xl"><BookOpen size={25}/></span>
       <p className="mt-6 text-[10px] font-semibold uppercase tracking-[.22em] text-primary">{settings.storeName}</p>
       <h1 className="mt-3 font-display text-4xl leading-tight sm:text-5xl">Hiệu sách đang tạm dừng để bảo trì hệ thống</h1>
       <p className="mx-auto mt-5 max-w-lg text-sm leading-7 text-muted">Chúng tôi đang hoàn thiện hệ thống để phục vụ bạn tốt hơn. Vui lòng quay lại sau; đội ngũ hiệu sách luôn sẵn lòng hỗ trợ.</p>
@@ -88,7 +88,7 @@ function MaintenanceScreen({ settings, onRetry, isChecking }: { settings: Public
         <p className="flex items-center gap-2 text-muted"><Mail size={15} className="shrink-0 text-primary"/>{settings.email}</p>
         <p className="flex items-center gap-2 text-muted sm:col-span-3 sm:justify-center"><MapPin size={15} className="shrink-0 text-primary"/>{settings.address}</p>
       </div>
-      <button type="button" onClick={onRetry} disabled={isChecking} className="mt-8 inline-flex min-h-11 items-center justify-center border border-[#9a4608] bg-[#9a4608] px-6 text-sm font-semibold text-[#faf6ee] transition-colors hover:bg-[#7c3605] disabled:cursor-wait disabled:opacity-70">{isChecking ? 'Đang kiểm tra…' : 'Kiểm tra lại'}</button>
+      <button type="button" onClick={onRetry} disabled={isChecking} className="mt-8 inline-flex min-h-11 items-center justify-center border border-[#9a4608] bg-[#9a4608] px-6 text-sm font-semibold text-[#faf6ee] transition-colors hover:bg-[#7c3605] disabled:cursor-wait disabled:opacity-70 rounded-xl">{isChecking ? 'Đang kiểm tra…' : 'Kiểm tra lại'}</button>
     </section>
   </main>
 }

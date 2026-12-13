@@ -59,12 +59,87 @@ function StockModal({ book, onClose }: { book: Dashboard['lowStockBooks'][number
 }
 
 function Chart({ data }: { data: Dashboard['series'] }) {
-  const maxRevenue = Math.max(1, ...data.map((point) => point.revenueVnd))
-  const maxOrders = Math.max(1, ...data.map((point) => point.orderCount))
-  const tooltip = (point: Dashboard['series'][number]) => `${point.label} (${point.rangeLabel}) · Doanh thu ${currency.format(point.revenueVnd)} · ${point.orderCount} đơn đã giao`
-  return <div className="mt-7 w-full min-w-0 border-b border-border pb-2"><div className="flex h-56 w-full min-w-0 items-end gap-1">{data.map((point) => <div key={point.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2" title={tooltip(point)} aria-label={tooltip(point)}><div className="flex h-[88%] w-full min-w-0 max-w-14 items-end justify-center gap-0.5"><div className="min-w-0 flex-1 rounded-t-lg bg-amber transition-all" style={{ height: point.revenueVnd > 0 ? `${Math.max(6, (point.revenueVnd / maxRevenue) * 100)}%` : '0%' }}/><div className="min-w-0 flex-1 rounded-t-lg bg-[#c9c2bd] transition-all" style={{ height: point.orderCount > 0 ? `${Math.max(6, (point.orderCount / maxOrders) * 100)}%` : '0%' }}/></div><span className="h-3 max-w-full truncate whitespace-nowrap px-px text-[9px] text-muted sm:text-[10px]">{point.label}</span></div>)}</div></div>
-}
+  const [activeIndex, setActiveIndex] = useState<number | null>(null)
+  const totalRevenue = data.reduce((total, point) => total + point.revenueVnd, 0)
+  const totalOrders = data.reduce((total, point) => total + point.orderCount, 0)
+  const averageOrderValue = totalOrders > 0 ? currency.format(totalRevenue / totalOrders) : '0 đ'
+  const maxRevenue = Math.max(0, ...data.map((point) => point.revenueVnd))
+  const maxOrders = Math.max(0, ...data.map((point) => point.orderCount))
+  const niceRevenueTick = (value: number) => {
+    if (value <= 0) return 0
+    const roughTick = value / 3
+    const magnitude = 10 ** Math.floor(Math.log10(roughTick))
+    const normalized = roughTick / magnitude
+    const multiplier = [1, 2, 2.5, 3, 4, 5, 10].find((candidate) => candidate >= normalized) ?? 10
+    return multiplier * magnitude
+  }
+  const revenueTick = niceRevenueTick(maxRevenue)
+  const revenueCeiling = revenueTick * 3
+  const revenueScale = Math.max(1, revenueCeiling)
+  const ordersScale = Math.max(1, maxOrders)
+  const ticks = [3, 2, 1, 0].map((step) => ({
+    position: ((3 - step) / 3) * 100,
+    value: revenueTick * step,
+  }))
+  const formatAxisValue = (value: number) => {
+    if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1)).toLocaleString('vi-VN')} tr`
+    if (value >= 1_000) return `${Number((value / 1_000).toFixed(1)).toLocaleString('vi-VN')}k`
+    return `${value.toLocaleString('vi-VN')} đ`
+  }
+  const points = data.map((point, index) => ({
+    xPercent: ((index + 0.5) / Math.max(1, data.length)) * 100,
+    x: ((index + 0.5) / Math.max(1, data.length)) * 1000,
+    y: 100 - (point.orderCount / ordersScale) * 100,
+  }))
+  const linePath = points.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`
+    const previous = points[index - 1]
+    const controlX = (previous.x + point.x) / 2
+    return `${path} C ${controlX} ${previous.y}, ${controlX} ${point.y}, ${point.x} ${point.y}`
+  }, '')
+  const pointTooltip = (point: Dashboard['series'][number]) => `${point.label} (${point.rangeLabel}) · Doanh thu ${currency.format(point.revenueVnd)} · ${point.orderCount} đơn`
 
+  return <div className="mt-5 min-w-0">
+    <div className="grid gap-2 sm:grid-cols-3" aria-label="Tóm tắt kỳ thống kê">
+      <div className="rounded-xl border border-[#e5dacb] bg-[#f5efe6] px-4 py-2.5"><p className="text-[10px] text-muted">Tổng doanh thu kỳ</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{currency.format(totalRevenue)}</p></div>
+      <div className="rounded-xl border border-[#e5dacb] bg-[#f5efe6] px-4 py-2.5"><p className="text-[10px] text-muted">Tổng số đơn</p><p className="mt-1 text-sm font-semibold tabular-nums">{totalOrders.toLocaleString('vi-VN')} đơn</p></div>
+      <div className="rounded-xl border border-[#e5dacb] bg-[#f5efe6] px-4 py-2.5"><p className="text-[10px] text-muted">Trung bình / đơn</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{averageOrderValue}</p></div>
+    </div>
+
+    <div className="mt-6 grid min-w-0 grid-cols-[42px_minmax(0,1fr)_28px] gap-1 sm:grid-cols-[54px_minmax(0,1fr)_34px] sm:gap-2" role="group" aria-label="Biểu đồ doanh thu và số đơn theo kỳ">
+      <div className="relative h-[260px]" aria-hidden="true">
+        {ticks.map((tick) => <span key={tick.position} className="absolute right-0 -translate-y-1/2 whitespace-nowrap pr-1 text-[8px] tabular-nums text-muted sm:text-[10px]" style={{ top: `${56 + (168 * tick.position) / 100}px` }}>{formatAxisValue(tick.value)}</span>)}
+      </div>
+      <div className="relative h-[260px] min-w-0">
+        <div className="absolute inset-x-0 top-14 bottom-9">
+          {ticks.map((tick) => <div key={tick.position} className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[#e5dacb]" style={{ top: `${tick.position}%` }} />)}
+          <div className="absolute inset-0 flex min-w-0 items-stretch">
+            {data.map((point, index) => {
+              const revenueHeight = (point.revenueVnd / revenueScale) * 100
+              const tooltipAlign = index === 0 ? 'left-0' : index === data.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2'
+              const isActive = activeIndex === index
+              return <div key={point.date} tabIndex={0} role="img" aria-label={pointTooltip(point)} onMouseEnter={() => setActiveIndex(index)} onMouseLeave={() => setActiveIndex((current) => current === index ? null : current)} onFocus={() => setActiveIndex(index)} onBlur={() => setActiveIndex((current) => current === index ? null : current)} className="group relative min-w-0 flex-1 cursor-default outline-none focus-visible:z-20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a4608]">
+                <div className={`absolute inset-x-[18%] bottom-0 rounded-t-xl bg-[#efe7dc]/50 transition-colors group-hover:bg-[#efe7dc] ${isActive ? 'bg-[#efe7dc]' : ''}`} />
+                <div className="absolute inset-x-[28%] bottom-0 rounded-t-xl bg-[#9a3412] transition-all duration-300 group-hover:bg-[#7c2a0e]" style={{ height: `${revenueHeight}%`, minHeight: point.revenueVnd > 0 ? 6 : 0 }} />
+                {isActive && <div role="tooltip" className={`absolute -top-2 z-30 w-max max-w-[min(240px,70vw)] -translate-y-full rounded-xl bg-[#2c221e] px-3 py-2 text-xs text-[#faf6f0] shadow-lg ${tooltipAlign}`}><p className="font-semibold">{point.label} <span className="font-normal text-white/70">({point.rangeLabel})</span></p><p className="mt-1">Doanh thu: {currency.format(point.revenueVnd)}</p><p>Số đơn: {point.orderCount}</p></div>}
+              </div>
+            })}
+          </div>
+          <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+            {linePath && <path d={linePath} fill="none" stroke="#2c221e" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>}
+          </svg>
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            {points.map((point, index) => <span key={data[index].date} className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#9a3412] ring-2 ring-[#faf6f0]" style={{ left: `${point.xPercent}%`, top: `${point.y}%` }}/>) }
+          </div>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 flex h-7 min-w-0">
+          {data.map((point, index) => <span key={point.date} className={`min-w-0 flex-1 truncate px-px text-center text-[8px] text-muted sm:text-[10px] ${activeIndex === index ? 'font-semibold text-[#9a4608]' : ''}`} title={point.rangeLabel}>{point.label}</span>)}
+        </div>
+      </div>
+      <div className="relative h-[260px] text-right text-[8px] tabular-nums text-muted sm:text-[10px]" aria-hidden="true"><span className="absolute left-0 top-14">{maxOrders.toLocaleString('vi-VN')}</span><span className="absolute bottom-9 left-0">0</span></div>
+    </div>
+  </div>
+}
 export function OverviewPage() {
   const [period, setPeriod] = useState<Dashboard['period']>('7d')
   const [quickSearch, setQuickSearch] = useState('')
@@ -92,7 +167,7 @@ export function OverviewPage() {
     </section>
 
     <section className="mt-5 grid gap-5 2xl:grid-cols-[2fr_1fr]">
-      <article className="min-w-0 rounded-xl border border-border bg-white p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-semibold">Doanh thu & đơn hàng</h2><p className="mt-1 text-xs text-muted">So sánh doanh thu đã thanh toán và số đơn theo kỳ.</p></div><div className="flex rounded-xl border border-border bg-[#fcf9f7] p-1" aria-label="Kỳ thống kê">{([['7d', 'Tuần này'], ['30d', 'Tháng này'], ['year', 'Năm nay']] as const).map(([value, label]) => <button key={value} onClick={() => setPeriod(value)} className={`min-h-8 rounded-lg px-2.5 text-[10px] font-medium transition sm:px-3 ${period === value ? 'bg-white text-amber' : 'text-muted hover:text-ink'}`}>{label}</button>)}</div></div><Chart data={dashboard.series}/><div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted"><span className="inline-flex items-center gap-2"><i className="size-2.5 rounded-lg bg-amber"/>Doanh thu (VND)</span><span className="inline-flex items-center gap-2"><i className="size-2.5 rounded-lg bg-[#c9c2bd]"/>Số đơn</span><span className="ml-auto">{period === 'year' ? 'Theo tháng' : period === '30d' ? 'Theo tuần trong tháng' : 'Theo ngày trong tuần'}</span></div></article>
+      <article className="min-w-0 rounded-xl border border-border bg-white p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-semibold">Doanh thu & đơn hàng</h2><p className="mt-1 text-xs text-muted">So sánh doanh thu đã thanh toán và số đơn theo kỳ.</p></div><div className="flex rounded-xl border border-border bg-[#fcf9f7] p-1" aria-label="Kỳ thống kê">{([['7d', 'Tuần này'], ['30d', 'Tháng này'], ['year', 'Năm nay']] as const).map(([value, label]) => <button key={value} onClick={() => setPeriod(value)} className={`min-h-8 rounded-lg px-2.5 text-[10px] font-medium transition sm:px-3 ${period === value ? 'bg-white text-amber' : 'text-muted hover:text-ink'}`}>{label}</button>)}</div></div><Chart data={dashboard.series}/><div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted"><span className="inline-flex items-center gap-2"><i className="h-3 w-2 rounded-t-lg bg-[#9a3412]"/>Doanh thu (VND)</span><span className="inline-flex items-center gap-2"><span className="relative flex h-3 w-5 items-center"><i className="h-0.5 w-full bg-[#2c221e]"/><i className="absolute left-2 size-2 rounded-full bg-[#9a4608] ring-1 ring-[#faf6ee]"/></span>Số đơn</span><span className="ml-auto">{period === 'year' ? 'Theo tháng' : period === '30d' ? 'Theo tuần trong tháng' : 'Theo ngày trong tuần'}</span></div></article>
 
       <article className="rounded-xl border border-border bg-white p-5 md:p-6"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold">Sách sắp hết hàng</h2><p className="mt-1 text-xs text-muted">Tồn kho chạm ngưỡng cảnh báo.</p></div><Link to="/books?stock=low_stock" className="shrink-0 text-[11px] font-semibold text-amber hover:text-amber-hover">Xem tất cả</Link></div><div className="mt-4 divide-y divide-border">{dashboard.lowStockBooks.length ? dashboard.lowStockBooks.slice(0, 4).map((book) => <StockRow key={book.id} book={book} onRestock={() => setRestockBook(book)}/>) : <p className="py-7 text-center text-xs text-muted">Không có sách sắp hết.</p>}</div></article>
     </section>
