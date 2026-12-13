@@ -21,6 +21,7 @@ import newsletterRoutes from './modules/newsletter/newsletter.routes.js'
 import editorialRoutes from './modules/editorial/editorial.routes.js'
 import adminRoutes from './modules/admin-portal/admin.routes.js'
 import settingsRoutes from './modules/settings/public-settings.routes.js'
+import shippingRoutes from './modules/shipping/shipping.routes.js'
 
 export const app = express()
 
@@ -52,6 +53,7 @@ app.use('/api/v1/wishlist', wishlistRoutes)
 app.use('/api/v1/newsletter', newsletterRoutes)
 app.use('/api/v1/editorial', editorialRoutes)
 app.use('/api/v1/settings', settingsRoutes)
+app.use('/api/v1/shipping', shippingRoutes)
 app.use('/api/v1/admin', adminRoutes)
 
 app.use((_req, res) => {

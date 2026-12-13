@@ -38,7 +38,6 @@ export const customerCreateSchema = z.object({ fullName: z.string().trim().min(2
 export const customerUpdateSchema = z.object({ fullName: z.string().trim().min(2).max(120), phone: optionalVnPhone.optional().nullable() })
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(64).refine((value) => Buffer.byteLength(value, 'utf8') <= 72), newPassword: bcryptPassword })
 export const statusInputSchema = z.object({ status: z.nativeEnum(OrderStatus), reason: z.string().trim().max(1000).optional() })
-export const shipmentInputSchema = z.object({ carrierName: z.string().trim().max(100).optional().nullable(), trackingCode: z.string().trim().max(120).optional().nullable() })
 export const activeInputSchema = z.object({ isActive: z.boolean() })
 export const orderNoteSchema = z.object({ content: z.string().trim().min(1).max(5000) })
 export const adminOrderSchema = z.object({

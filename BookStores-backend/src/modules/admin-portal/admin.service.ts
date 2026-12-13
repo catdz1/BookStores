@@ -10,6 +10,8 @@ import { slugify } from '../catalog/catalog.service.js'
 import { customerTier } from './admin.schemas.js'
 import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.service.js'
 import { reserveOrderInventory, restoreOrderInventory } from '../orders/order-inventory.js'
+import { calculateShippingFee } from '../../services/shipping.service.js'
+import { initialShipmentFields } from '../../services/tracking-code.js'
 
 const orderInclude = { items: { include: { book: { select: { isbn: true } } } }, payment: true, user: { select: { id: true, email: true, fullName: true, phone: true } }, notes: { orderBy: { createdAt: 'desc' as const } } }
 const VIETNAM_TIME_ZONE = 'Asia/Ho_Chi_Minh'
@@ -230,11 +232,6 @@ export async function getAdminOrder(id: string) {
   return { ...order, customerSummary: { orderCount, totalSpentVnd, tier: customerTier(orderCount, totalSpentVnd) } }
 }
 
-export async function updateAdminShipment(id: string, input: { carrierName?: string | null; trackingCode?: string | null }) {
-  if (!await prisma.order.findUnique({ where: { id }, select: { id: true } })) throw new HttpError(404, 'Không tìm thấy đơn hàng.', 'ORDER_NOT_FOUND')
-  return prisma.order.update({ where: { id }, data: { carrierName: input.carrierName || null, trackingCode: input.trackingCode || null }, include: orderInclude })
-}
-
 export async function createAdminOrder(input: {
   userId: string; paymentMethod: 'COD' | 'VNPAY'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string | null
   items: Array<{ bookId: string; quantity: number }>
@@ -267,7 +264,9 @@ export async function createAdminOrder(input: {
         return sum + effectiveBookPrice(book) * item.quantity
       }, 0)
       if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0 || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
-      const shippingVnd = subtotalVnd >= (Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND) ? 0 : Number.isSafeInteger(paymentOptions.shippingFeeVnd) ? Number(paymentOptions.shippingFeeVnd) : env.SHIPPING_FEE_VND
+      const shippingThreshold = Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND
+      const shipping = calculateShippingFee(input.province, 'SYSTEM_DEFAULT', subtotalVnd, shippingThreshold)
+      const shippingVnd = shipping.feeVnd
       const totalVnd = subtotalVnd + shippingVnd
       if (!Number.isSafeInteger(totalVnd) || totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const generatedOrderNumber = makeOrderNumber()
@@ -275,7 +274,7 @@ export async function createAdminOrder(input: {
         data: {
           orderNumber: generatedOrderNumber, userId: user.id,
           status: input.paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
-          paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd,
+          paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd, ...initialShipmentFields(shipping.resolvedCarrier),
           inventoryReservedAt: new Date(),
           recipient: input.recipient, phone: input.phone, province: input.province, district: input.district, ward: input.ward, street: input.street,
           customerNote: input.customerNote || null,

@@ -91,7 +91,8 @@ export const wishlistApi = {
 }
 
 export const orderApi = {
-  quote: async (promotionCode?: string) => (await apiClient.post<ApiEnvelope<{ subtotalVnd:number;discountVnd:number;shippingVnd:number;totalVnd:number;promotion:{id:string;code:string}|null }>>('/orders/quote', { promotionCode: promotionCode || undefined })).data.data,
+  quote: async (input: { promotionCode?: string; province?: string; shippingCarrier?: string }) => (await apiClient.post<ApiEnvelope<{ subtotalVnd:number;discountVnd:number;shippingVnd:number;totalVnd:number;promotion:{id:string;code:string}|null }>>('/orders/quote', input)).data.data,
+  shippingOptions: async (province: string, subtotalVnd: number) => (await apiClient.get<ApiEnvelope<{ items: Array<{ value: string; label: string; feeVnd: number; isFreeShipping: boolean; estimatedDays: string; resolvedCarrier: string }> }>>(`/shipping/options?province=${encodeURIComponent(province)}&subtotalVnd=${subtotalVnd}`)).data.data.items,
   create: async (input: Record<string, unknown>) => (await apiClient.post<ApiEnvelope<{ order: Order }>>('/orders', input)).data.data.order,
   list: async () => (await apiClient.get<ApiEnvelope<{ items: Order[] }>>('/orders')).data.data.items,
   detail: async (id: string) => (await apiClient.get<ApiEnvelope<{ order: Order }>>(`/orders/${id}`)).data.data.order,

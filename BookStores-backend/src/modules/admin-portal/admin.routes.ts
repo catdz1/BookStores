@@ -19,7 +19,6 @@ router.get('/orders', adminController.orders)
 router.post('/orders', adminController.createOrder)
 router.get('/orders/:id', adminController.orderDetail)
 router.patch('/orders/:id/status', adminController.orderStatus)
-router.patch('/orders/:id/shipment', adminController.orderShipment)
 router.post('/orders/:id/notes', adminController.orderNote)
 
 router.get('/customers', adminController.customers)

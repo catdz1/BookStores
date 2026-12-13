@@ -20,7 +20,7 @@ export type Order = {
   id: string; orderNumber: string; status: string; paymentStatus: string; paymentMethod: 'COD' | 'VNPAY'
   subtotalVnd: number; discountVnd: number; shippingVnd: number; totalVnd: number
   recipient: string; phone: string; province: string; district: string; ward: string; street: string
-  customerNote: string | null; createdAt: string; items: OrderItem[]
+  customerNote: string | null; createdAt: string; carrierName: string | null; trackingCode: string | null; items: OrderItem[]
   payment: { checkoutUrl: string | null; qrCode: string | null; expiresAt: string | null } | null
 }
 export type ApiEnvelope<T> = { success: boolean; data: T; message?: string }

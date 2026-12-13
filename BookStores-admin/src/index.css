@@ -20,7 +20,7 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 .bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/70 { background-color: #faf6ee !important; }
 
 /* Shared editorial polish for existing admin surfaces. */
-[class*="rounded-[8px]"] { border-radius: 12px !important; }
+[class*="rounded-xl"] { border-radius: 12px !important; }
 main :is(section, article, aside, nav)[class*="border"][class*="bg-white"] {
   border-color: #d6c7b2;
   box-shadow: 0 2px 10px rgb(68 39 19 / 3%);
