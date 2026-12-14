@@ -36,6 +36,8 @@ Monorepo mô phỏng một nền tảng thương mại điện tử bán sách, 
 - Gmail SMTP gửi thư HTML xác nhận đơn COD, xác nhận sau khi VNPay thanh toán thành công, cập nhật khi đơn bắt đầu giao và đặt lại mật khẩu.
 - Nếu thiếu `SMTP_USER` hoặc `SMTP_PASS`, service dùng fallback ghi log để không chặn luồng giao dịch local/CI. Muốn nhận email thật, cần cấu hình App Password Google.
 - Cookie HttpOnly, Access Token/Refresh Token và phiên Storefront/Admin tách biệt; API Admin yêu cầu role `ADMIN`.
+- API giới hạn tần suất theo IP cho đăng nhập/đăng ký/đặt lại mật khẩu, tạo đơn và email thử nghiệm Admin; cấu hình `RATE_LIMIT_TESTS=true` chỉ dành cho kiểm thử rate limiter.
+- Đơn VNPay chưa thanh toán sẽ hết hạn sau 15 phút; bộ quét chạy mỗi 5 phút, hủy đơn quá hạn một cách idempotent và hoàn lại tồn kho/voucher.
 - Tồn kho được giữ trong transaction khi tạo đơn để tránh bán vượt kho; hủy đơn hoàn kho an toàn và idempotent.
 
 ## Cấu trúc

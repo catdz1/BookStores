@@ -10,6 +10,7 @@ import { buildVnpayPaymentUrl } from '../../services/vnpay.service.js'
 import { calculateShippingFee, resolveCarrier, type ShippingSelection } from '../../services/shipping.service.js'
 import { reserveOrderInventory, restoreOrderInventory } from './order-inventory.js'
 import { applyVnpayFailure } from './vnpay-failure.js'
+import { expiredVnpayOrdersWhere, sweepExpiredVnpayOrders, VNPAY_PAYMENT_TTL_MS } from './vnpay-expiry.js'
 import { generateTrackingCode, initialShipmentFields } from '../../services/tracking-code.js'
 import type { checkoutSchema } from './orders.schemas.js'
 import type { z } from 'zod'
@@ -239,9 +240,21 @@ export async function recordCodCollection(orderId: string) {
   })
 }
 
-export async function expirePendingPayments() {
-  const candidates = await prisma.order.findMany({ where: { status: OrderStatus.PENDING_PAYMENT, paymentStatus: PaymentStatus.UNPAID, payment: { is: { expiresAt: { lte: new Date() }, providerOrderCode: { not: null } } } }, include: { items: true, payment: true }, take: 100 })
-  for (const order of candidates) await releaseOrderInventory(order.id)
+export async function expirePendingVnpayOrders(now = new Date()) {
+  const candidates = await prisma.order.findMany({
+    where: expiredVnpayOrdersWhere(now),
+    select: { id: true, orderNumber: true, paymentMethod: true, status: true, paymentStatus: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+    take: 100,
+  })
+  const reason = 'Thanh toán VNPay hết hạn sau 15 phút.'
+  return sweepExpiredVnpayOrders(candidates, (order) => markOrderPaymentFailed(
+    order.id,
+    `expired:${order.orderNumber}`,
+    `vnpay-expired-${order.id}`,
+    { reason, expiredAt: now.toISOString(), ttlMs: VNPAY_PAYMENT_TTL_MS },
+    reason,
+  ), now)
 }
 
 export async function markOrderPaid(orderId: string, reference: string, eventId: string, payload?: Prisma.InputJsonValue) {
@@ -266,11 +279,16 @@ export async function markOrderPaid(orderId: string, reference: string, eventId:
 }
 
 export async function markOrderPaymentFailed(orderId: string, reference: string, eventId: string, payload: Prisma.InputJsonValue, reason: string) {
-  await prisma.$transaction(async (tx) => {
-    if (await tx.paymentEvent.findUnique({ where: { providerEventId: eventId }, select: { id: true } })) return
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true } })
-    if (!order?.payment) throw new HttpError(404, 'Không tìm thấy giao dịch.', 'PAYMENT_NOT_FOUND')
-    await tx.paymentEvent.create({ data: { paymentId: order.payment.id, providerEventId: eventId, payload } })
-    await applyVnpayFailure(tx, order, reference, reason, restoreOrderInventory, releasePromotionUsage)
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  try {
+    return await prisma.$transaction(async (tx) => {
+      if (await tx.paymentEvent.findUnique({ where: { providerEventId: eventId }, select: { id: true } })) return false
+      const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true } })
+      if (!order?.payment) throw new HttpError(404, 'Không tìm thấy giao dịch.', 'PAYMENT_NOT_FOUND')
+      await tx.paymentEvent.create({ data: { paymentId: order.payment.id, providerEventId: eventId, payload } })
+      return applyVnpayFailure(tx, order, reference, reason, restoreOrderInventory, releasePromotionUsage)
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false
+    throw error
+  }
 }

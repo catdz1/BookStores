@@ -1,11 +1,11 @@
 import cors from 'cors'
 import cookieParser from 'cookie-parser'
 import express from 'express'
-import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
 import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { verifyRequestOrigin } from './middleware/csrf-origin.js'
+import { apiRateLimiter } from './middleware/rate-limit.middleware.js'
 import authRoutes from './modules/auth/auth.routes.js'
 import usersRoutes from './modules/users/users.routes.js'
 import catalogRoutes from './modules/catalog/catalog.routes.js'
@@ -25,13 +25,14 @@ import shippingRoutes from './modules/shipping/shipping.routes.js'
 
 export const app = express()
 
+app.set('trust proxy', 1)
 app.disable('x-powered-by')
 app.use(helmet())
 app.use(cors({ origin: [...env.CORS_ORIGINS], credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-Client-App'] }))
 app.use(express.json({ limit: '1mb' }))
 app.use(express.urlencoded({ extended: false, limit: '1mb' }))
 app.use(cookieParser())
-app.use(rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: 'draft-7', legacyHeaders: false }))
+app.use(apiRateLimiter)
 app.use('/api/v1', verifyRequestOrigin)
 
 app.get('/api/v1/health', (_req, res) => {

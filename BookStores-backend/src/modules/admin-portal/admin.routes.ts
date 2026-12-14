@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { requireAdmin, verifyToken } from '../../middleware/verify-token.js'
+import { adminTestEmailLimiter } from '../../middleware/rate-limit.middleware.js'
 import { adminController } from './admin.controller.js'
 
 const router = Router()
@@ -44,7 +45,7 @@ router.delete('/editorial/:id', adminController.deleteEditorial)
 
 router.get('/settings', adminController.settings)
 router.put('/settings', adminController.updateSettings)
-router.post('/settings/test-email', adminController.testEmail)
+router.post('/settings/test-email', adminTestEmailLimiter, adminController.testEmail)
 router.put('/settings/password', adminController.changePassword)
 
 export default router

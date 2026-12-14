@@ -13,9 +13,13 @@ function sortedQuery(params: VnpayParams) {
   return Object.keys(params).sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map((key) => `${key}=${encodeValue(params[key]!)}`).join('&')
 }
 
-function vnpayDate(date: Date) {
+export function formatVnpayDate(date: Date) {
   const vietnamTime = new Date(date.getTime() + 7 * 60 * 60 * 1000)
   return `${vietnamTime.getUTCFullYear()}${String(vietnamTime.getUTCMonth() + 1).padStart(2, '0')}${String(vietnamTime.getUTCDate()).padStart(2, '0')}${String(vietnamTime.getUTCHours()).padStart(2, '0')}${String(vietnamTime.getUTCMinutes()).padStart(2, '0')}${String(vietnamTime.getUTCSeconds()).padStart(2, '0')}`
+}
+
+export function vnpayExpireDate(now: Date) {
+  return formatVnpayDate(new Date(now.getTime() + 15 * 60_000))
 }
 
 function normalizeIp(ip: string) {
@@ -40,8 +44,8 @@ export function buildVnpayPaymentUrl(input: { orderNumber: string; totalVnd: num
     vnp_Locale: 'vn',
     vnp_ReturnUrl: env.VNPAY_RETURN_URL,
     vnp_IpAddr: normalizeIp(input.ipAddress),
-    vnp_CreateDate: vnpayDate(now),
-    vnp_ExpireDate: vnpayDate(new Date(now.getTime() + 15 * 60_000)),
+    vnp_CreateDate: formatVnpayDate(now),
+    vnp_ExpireDate: vnpayExpireDate(now),
   }
   const query = sortedQuery(params)
   const secureHash = createHmac('sha512', env.VNPAY_HASH_SECRET!).update(query, 'utf8').digest('hex')
