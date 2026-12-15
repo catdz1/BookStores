@@ -31,7 +31,7 @@ export const orderListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20),
 }).refine((input) => !input.from || !input.to || input.from <= input.to, { path: ['to'], message: 'Ngày kết thúc phải sau ngày bắt đầu.' })
 
-export const customerQuerySchema = z.object({ q: z.string().trim().max(100).optional(), segment: z.enum(['loyal', 'new', 'potential', 'blocked']).optional(), sort: z.enum(['spending_desc', 'orders_desc', 'newest']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
+export const customerQuerySchema = z.object({ q: z.string().trim().max(100).optional(), segment: z.enum(['loyal', 'new', 'potential', 'blocked']).optional(), sort: z.enum(['spending_desc', 'orders_desc', 'books_desc', 'newest']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
 const bcryptPassword = z.string().min(10).max(64).refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Mật khẩu vượt quá độ dài an toàn của bcrypt.')
 const optionalVnPhone = z.string().trim().max(24).transform(normalizeVietnamesePhone).refine(isVietnamesePhone, 'Số điện thoại Việt Nam không hợp lệ.')
 export const customerCreateSchema = z.object({ fullName: z.string().trim().min(2).max(120), email: z.string().trim().email().max(254), phone: optionalVnPhone.optional().nullable(), password: bcryptPassword })

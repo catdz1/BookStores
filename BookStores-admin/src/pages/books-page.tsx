@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Download, Eye, LoaderCircle, Pencil, Search, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, BookOpen, Check, ChevronDown, CircleAlert, Download, Eye, LoaderCircle, Pencil, Search, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AdminPageHeader } from '../components/admin-page-header'
+import { AdminPagination } from '../components/admin-pagination'
 import { adminApi, apiErrorMessage, type AdminBook } from '../lib/api'
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 })
@@ -15,8 +16,10 @@ function getStockStatus(book: AdminBook, lowStockThreshold = book.lowStockThresh
   return { label: 'Còn hàng', tone: 'bg-emerald-50 text-emerald-800' }
 }
 
-function csvValue(value: string | number) {
-  return `"${String(value).replaceAll('"', '""')}"`
+function csvValue(value: unknown) {
+  const text = String(value ?? '')
+  const safe = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text
+  return `"${safe.replaceAll('"', '""')}"`
 }
 
 function exportCsv(books: AdminBook[], lowStockThreshold: number) {
@@ -52,7 +55,7 @@ export function BooksPage() {
     const nextStock = params.get('stock') === 'low_stock' ? 'low_stock' : ''
     setSearch(nextSearch); setDebouncedSearch(nextSearch.trim()); setStockStatus(nextStock); setCategoryId(params.get('categoryId') ?? '')
   }, [params])
-  useEffect(() => { setSelected([]) }, [debouncedSearch, categoryId, stockStatus, sort, page])
+  useEffect(() => { setSelected([]) }, [debouncedSearch, categoryId, stockStatus, sort])
 
   const books = useQuery({ queryKey: ['admin-books', { q: debouncedSearch, categoryId, stockStatus, sort, page }], queryFn: () => adminApi.books({ q: debouncedSearch || undefined, categoryId: categoryId || undefined, stockStatus: stockStatus || undefined, sort, page, limit: 10 }) })
   const categories = useQuery({ queryKey: ['admin-categories'], queryFn: adminApi.categories })
@@ -60,8 +63,9 @@ export function BooksPage() {
   const dashboard = useQuery({ queryKey: ['admin-dashboard', '7d'], queryFn: () => adminApi.dashboard('7d') })
   const remove = useMutation({ mutationFn: (id: string) => adminApi.deleteBook(id), onSuccess: async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-books'] }), queryClient.invalidateQueries({ queryKey: ['admin-categories'] }), queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })]); setDeleteBook(null); setSelected([]) } })
   const rows = books.data?.items ?? []
-  const selectedRows = useMemo(() => rows.filter((book) => selected.includes(book.id)), [rows, selected])
   const allVisibleSelected = rows.length > 0 && rows.every((book) => selected.includes(book.id))
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const stats = dashboard.data?.stockSummary
   const rawLowStockThreshold = (settings.data?.notifications as { lowStockThreshold?: unknown } | undefined)?.lowStockThreshold
   const lowStockThreshold = typeof rawLowStockThreshold === 'number' && Number.isSafeInteger(rawLowStockThreshold) && rawLowStockThreshold >= 0 ? rawLowStockThreshold : dashboard.data?.lowStockThreshold ?? (settings.isLoading ? 10 : 0)
@@ -70,6 +74,26 @@ export function BooksPage() {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value); else next.delete(key)
     setParams(next, { replace: true }); setPage(1)
+  }
+
+  const handleExport = async () => {
+    if (exporting) return
+    setExporting(true); setExportError('')
+    try {
+      const filters = { q: debouncedSearch || undefined, categoryId: categoryId || undefined, stockStatus: stockStatus || undefined, sort, limit: 100 }
+      const firstPage = await adminApi.books({ ...filters, page: 1 })
+      const allBooks = [...firstPage.items]
+      for (let currentPage = 2; currentPage <= firstPage.pagination.pages; currentPage += 1) {
+        const result = await adminApi.books({ ...filters, page: currentPage })
+        allBooks.push(...result.items)
+      }
+      const exportBooks = selected.length ? allBooks.filter((book) => selected.includes(book.id)) : allBooks
+      exportCsv(exportBooks, lowStockThreshold)
+    } catch (error) {
+      setExportError(apiErrorMessage(error))
+    } finally {
+      setExporting(false)
+    }
   }
 
   return <div>
@@ -81,7 +105,7 @@ export function BooksPage() {
         <FilterSelect label="Thể loại" value={categoryId} onChange={(value) => { setCategoryId(value); changeFilter('categoryId', value) }}><option value="">Tất cả thể loại</option>{categories.data?.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</FilterSelect>
         <FilterSelect label="Trạng thái kho" value={stockStatus} onChange={(value) => { setStockStatus(value); changeFilter('stock', value) }}><option value="">Tất cả trạng thái</option><option value="in_stock">Còn hàng</option><option value="low_stock">Sắp hết hàng</option><option value="out_of_stock">Hết hàng</option></FilterSelect>
         <FilterSelect label="Sắp xếp" value={sort} onChange={(value) => { setSort(value); setPage(1) }}><option value="newest">Mới cập nhật</option><option value="oldest">Cũ nhất</option><option value="title_asc">Tên A–Z</option><option value="title_desc">Tên Z–A</option><option value="price_asc">Giá tăng dần</option><option value="price_desc">Giá giảm dần</option><option value="stock_asc">Tồn kho thấp</option><option value="stock_desc">Tồn kho cao</option></FilterSelect>
-      </div><button disabled={!rows.length} onClick={() => exportCsv(selectedRows.length ? selectedRows : rows, lowStockThreshold)} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border px-3 text-xs font-semibold text-ink transition hover:border-amber hover:text-amber disabled:cursor-not-allowed disabled:opacity-50"><Download size={15}/>{selectedRows.length ? `Xuất CSV (${selectedRows.length})` : 'Xuất Excel / CSV'}</button></div>
+      </div><button disabled={exporting || (!rows.length && !selected.length)} onClick={() => void handleExport()} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border px-3 text-xs font-semibold text-ink transition hover:border-amber hover:text-amber disabled:cursor-not-allowed disabled:opacity-50"><Download size={15}/>{exporting ? 'Đang xuất...' : selected.length ? `Xuất CSV (${selected.length})` : 'Xuất Excel / CSV'}</button></div>{exportError && <p role="alert" className="border-b border-border px-5 py-2 text-xs text-red-700">{exportError}</p>}
 
       <div className="flex items-center justify-between px-5 py-3 text-[11px] text-muted"><span>{books.data?.pagination.total ?? 0} đầu sách phù hợp</span>{selected.length > 0 && <button onClick={() => setSelected([])} className="font-medium text-amber">Bỏ chọn {selected.length} sách</button>}</div>
     <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="bg-[#fcf9f7] text-[10px] uppercase tracking-[.1em] text-muted"><tr><th className="w-10 px-5 py-3"><input type="checkbox" aria-label="Chọn tất cả sách đang hiển thị" checked={allVisibleSelected} onChange={(event) => setSelected(event.target.checked ? Array.from(new Set([...selected, ...rows.map((book) => book.id)])) : selected.filter((id) => !rows.some((book) => book.id === id)))} className="size-4 accent-[#b45309]"/></th><th className="px-3 py-3 font-semibold">Sách</th><th className="px-3 py-3 font-semibold">Mã ISBN</th><th className="px-3 py-3 font-semibold">Thể loại</th><th className="px-3 py-3 text-right font-semibold">Giá bán</th><th className="px-3 py-3 text-center font-semibold">Tồn kho</th><th className="px-3 py-3 font-semibold">Trạng thái</th><th className="px-5 py-3 text-right font-semibold">Thao tác</th></tr></thead><tbody className="divide-y divide-border">
@@ -90,7 +114,7 @@ export function BooksPage() {
         {!books.isLoading && !books.isError && rows.map((book) => { const stock = getStockStatus(book, lowStockThreshold); return <tr key={book.id} className="transition hover:bg-paper/50"><td className="px-5 py-3"><input type="checkbox" aria-label={`Chọn ${book.title}`} checked={selected.includes(book.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, book.id] : current.filter((id) => id !== book.id))} className="size-4 accent-[#b45309]"/></td><td className="max-w-[310px] px-3 py-3"><div className="flex items-center gap-3"><div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#faf2ee]">{book.coverUrl ? <img src={book.coverUrl} alt={`Bìa ${book.title}`} className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = 'none' }}/> : <BookOpen size={16} className="text-amber"/>}</div><div className="min-w-0"><p className="truncate font-semibold text-ink">{book.title}</p><p className="mt-1 truncate text-[10px] text-muted">{book.author}</p></div></div></td><td className="whitespace-nowrap px-3 py-3 text-muted">{book.isbn || '—'}</td><td className="px-3 py-3"><span className="rounded-full bg-[#f6efeb] px-2.5 py-1 text-[10px] font-medium">{book.category.name}</span></td><td className="whitespace-nowrap px-3 py-3 text-right"><p className="font-semibold">{currency.format(book.salePrice ?? book.priceVnd)}</p>{book.salePrice != null && <p className="mt-0.5 text-[10px] text-muted line-through">{currency.format(book.priceVnd)}</p>}</td><td className="px-3 py-3 text-center"><span className="inline-flex items-center justify-center gap-1.5 font-semibold">{book.stock <= lowStockThreshold && book.status !== 'HIDDEN' && <AlertTriangle size={13} className={book.stock === 0 ? 'text-red-600' : 'text-orange-600'}/>}{book.stock}</span><p className="mt-0.5 text-[9px] text-muted">ngưỡng {lowStockThreshold}</p></td><td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold ${stock.tone}`}>{stock.label}</span></td><td className="px-5 py-3"><div className="flex justify-end gap-1"><button onClick={() => setSelectedBook(book)} title="Xem nhanh" aria-label={`Xem ${book.title}`} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-[#faf2ee] hover:text-amber"><Eye size={15}/></button><Link to={`/books/${book.id}/edit`} title="Sửa sách" aria-label={`Sửa ${book.title}`} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-[#faf2ee] hover:text-amber"><Pencil size={15}/></Link><button onClick={() => { setDeleteBook(book); remove.reset() }} title="Ẩn sách" aria-label={`Ẩn ${book.title}`} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-red-50 hover:text-red-700"><Trash2 size={15}/></button></div></td></tr> })}
         {!books.isLoading && !books.isError && rows.length === 0 && <tr><td colSpan={8} className="px-5 py-14 text-center"><div className="mx-auto grid size-11 place-items-center rounded-full bg-[#faf2ee] text-amber"><Search size={18}/></div><p className="mt-3 text-sm font-medium">Chưa tìm thấy đầu sách phù hợp</p><p className="mt-1 text-xs text-muted">Thử đổi từ khóa hoặc bộ lọc.</p></td></tr>}
       </tbody></table></div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3.5"><p className="text-[11px] text-muted">Trang {books.data?.pagination.page ?? page} / {Math.max(books.data?.pagination.pages ?? 1, 1)} · {books.data?.pagination.total ?? 0} kết quả</p><div className="flex items-center gap-1"><button disabled={page <= 1 || books.isLoading} onClick={() => { setPage((value) => Math.max(1, value - 1)); setSelected([]) }} className="grid size-8 place-items-center rounded-lg border border-border disabled:opacity-40" aria-label="Trang trước"><ChevronLeft size={15}/></button><span className="px-2 text-xs font-medium">{page}</span><button disabled={page >= (books.data?.pagination.pages ?? 1) || books.isLoading} onClick={() => { setPage((value) => value + 1); setSelected([]) }} className="grid size-8 place-items-center rounded-lg border border-border disabled:opacity-40" aria-label="Trang sau"><ChevronRight size={15}/></button></div></div>
+      <AdminPagination page={books.data?.pagination.page ?? page} totalPages={books.data?.pagination.pages ?? 1} onPageChange={setPage} disabled={books.isLoading} extraText={`${(books.data?.pagination.total ?? 0).toLocaleString('vi-VN')} kết quả`}/>
     </section>
     {selectedBook && <BookPreview book={selectedBook} lowStockThreshold={lowStockThreshold} onClose={() => setSelectedBook(null)}/>}
     {deleteBook && <ConfirmHide book={deleteBook} busy={remove.isPending} error={remove.isError ? apiErrorMessage(remove.error) : ''} onClose={() => setDeleteBook(null)} onConfirm={() => remove.mutate(deleteBook.id)}/>}

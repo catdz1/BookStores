@@ -350,17 +350,18 @@ export async function syncShippingOrderStatus(orderId: string) {
 }
 
 export const syncGhnOrderStatus = syncShippingOrderStatus
-export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' | 'new' | 'potential' | 'blocked'; sort: 'spending_desc' | 'orders_desc' | 'newest'; page: number; limit: number }) {
+export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' | 'new' | 'potential' | 'blocked'; sort: 'spending_desc' | 'orders_desc' | 'books_desc' | 'newest'; page: number; limit: number }) {
   const users = await prisma.user.findMany({ where: { role: UserRole.CUSTOMER }, orderBy: { createdAt: 'desc' } })
   const customerIds = users.map((user) => user.id)
-  const orders = customerIds.length ? await prisma.order.findMany({ where: { userId: { in: customerIds }, status: { not: OrderStatus.CANCELLED } }, orderBy: { createdAt: 'desc' }, select: { userId: true, totalVnd: true, createdAt: true, paymentStatus: true } }) : []
+  const orders = customerIds.length ? await prisma.order.findMany({ where: { userId: { in: customerIds }, status: { not: OrderStatus.CANCELLED } }, orderBy: { createdAt: 'desc' }, select: { userId: true, totalVnd: true, createdAt: true, paymentStatus: true, items: { select: { quantity: true } } } }) : []
   const byCustomer = new Map<string, typeof orders>()
   for (const order of orders) byCustomer.set(order.userId, [...(byCustomer.get(order.userId) ?? []), order])
   const mapped = users.map((user) => {
     const customerOrders = byCustomer.get(user.id) ?? []
     const paidOrders = customerOrders.filter((order) => order.paymentStatus === PaymentStatus.PAID)
     const totalSpentVnd = paidOrders.reduce((sum, order) => sum + order.totalVnd, 0)
-    return { id: user.id, email: user.email, fullName: user.fullName, phone: user.phone, isActive: user.isActive, createdAt: user.createdAt, orderCount: customerOrders.length, totalSpentVnd, latestOrderAt: customerOrders[0]?.createdAt ?? null, tier: customerTier(customerOrders.length, totalSpentVnd) }
+    const totalBooksPurchased = customerOrders.reduce((sum, order) => sum + order.items.reduce((itemSum, item) => itemSum + item.quantity, 0), 0)
+    return { id: user.id, email: user.email, fullName: user.fullName, phone: user.phone, isActive: user.isActive, createdAt: user.createdAt, orderCount: customerOrders.length, totalBooksPurchased, totalSpentVnd, latestOrderAt: customerOrders[0]?.createdAt ?? null, tier: customerTier(customerOrders.length, totalSpentVnd) }
   })
   const now = new Date(); const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
   const paidOrderValues = orders.filter((order) => order.paymentStatus === PaymentStatus.PAID)
@@ -379,7 +380,7 @@ export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' 
     if (query.segment === 'new') filtered = filtered.filter((customer) => customer.orderCount === 0)
     if (query.segment === 'potential') filtered = filtered.filter((customer) => customer.orderCount > 0 && customer.tier === 'Thành viên')
   }
-  filtered.sort(query.sort === 'spending_desc' ? (a, b) => b.totalSpentVnd - a.totalSpentVnd : query.sort === 'orders_desc' ? (a, b) => b.orderCount - a.orderCount : (a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+  filtered.sort(query.sort === 'spending_desc' ? (a, b) => b.totalSpentVnd - a.totalSpentVnd : query.sort === 'books_desc' ? (a, b) => b.totalBooksPurchased - a.totalBooksPurchased : query.sort === 'orders_desc' ? (a, b) => b.orderCount - a.orderCount : (a, b) => b.createdAt.getTime() - a.createdAt.getTime())
   const total = filtered.length
   return { items: filtered.slice((query.page - 1) * query.limit, query.page * query.limit), pagination: { page: query.page, limit: query.limit, total, pages: Math.ceil(total / query.limit) }, summary }
 }
@@ -390,7 +391,8 @@ export async function getAdminCustomer(id: string) {
   const orders = await prisma.order.findMany({ where: { userId: id }, include: orderInclude, orderBy: { createdAt: 'desc' }, take: 50 })
   const validOrders = orders.filter((order) => order.status !== OrderStatus.CANCELLED)
   const totalSpentVnd = validOrders.filter((order) => order.paymentStatus === PaymentStatus.PAID).reduce((sum, order) => sum + order.totalVnd, 0)
-  return { customer: { ...user, orderCount: validOrders.length, totalSpentVnd, tier: customerTier(validOrders.length, totalSpentVnd) }, orders }
+  const totalBooksPurchased = validOrders.reduce((sum, order) => sum + order.items.reduce((itemSum, item) => itemSum + item.quantity, 0), 0)
+  return { customer: { ...user, orderCount: validOrders.length, totalBooksPurchased, totalSpentVnd, tier: customerTier(validOrders.length, totalSpentVnd) }, orders }
 }
 
 export async function createAdminCustomer(input: { fullName: string; email: string; phone?: string | null; password: string }) {
