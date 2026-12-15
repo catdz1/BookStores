@@ -18,6 +18,8 @@ router.delete('/books/:id', adminController.deleteBook)
 
 router.get('/orders', adminController.orders)
 router.post('/orders', adminController.createOrder)
+router.post('/orders/:id/sync-shipping', adminController.syncShippingOrder)
+router.post('/orders/:id/sync-ghn', adminController.syncGhnOrder)
 router.get('/orders/:id', adminController.orderDetail)
 router.patch('/orders/:id/status', adminController.orderStatus)
 router.post('/orders/:id/notes', adminController.orderNote)

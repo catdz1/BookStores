@@ -91,12 +91,22 @@ export const wishlistApi = {
 }
 
 export const orderApi = {
-  quote: async (input: { promotionCode?: string; province?: string; shippingCarrier?: string }) => (await apiClient.post<ApiEnvelope<{ subtotalVnd:number;discountVnd:number;shippingVnd:number;totalVnd:number;promotion:{id:string;code:string}|null }>>('/orders/quote', input)).data.data,
-  shippingOptions: async (province: string, subtotalVnd: number) => (await apiClient.get<ApiEnvelope<{ items: Array<{ value: string; label: string; feeVnd: number; isFreeShipping: boolean; estimatedDays: string; resolvedCarrier: string }> }>>(`/shipping/options?province=${encodeURIComponent(province)}&subtotalVnd=${subtotalVnd}`)).data.data.items,
+  quote: async (input: { promotionCode?: string; shippingProvider?: ShippingProvider; recipient?: string; phone?: string; province?: string; provinceId?: number; district?: string; districtId?: number; ward?: string; wardCode?: string; street?: string }) => (await apiClient.post<ApiEnvelope<{ subtotalVnd:number;discountVnd:number;shippingVnd:number;totalVnd:number;promotion:{id:string;code:string}|null;shippingQuote?: ShippingQuote; shippingOptions: ShippingQuote[] }>>('/orders/quote', input)).data.data,
   create: async (input: Record<string, unknown>) => (await apiClient.post<ApiEnvelope<{ order: Order }>>('/orders', input)).data.data.order,
   list: async () => (await apiClient.get<ApiEnvelope<{ items: Order[] }>>('/orders')).data.data.items,
   detail: async (id: string) => (await apiClient.get<ApiEnvelope<{ order: Order }>>(`/orders/${id}`)).data.data.order,
   cancel: (id: string) => apiClient.post(`/orders/${id}/cancel`),
+}
+
+export type GhnLocation = { ProvinceID?: number; DistrictID?: number; WardCode?: string; ProvinceName?: string; DistrictName?: string; WardName?: string; NameExtension?: string[] }
+export type ShippingProvider = 'GHN' | 'LALAMOVE' | 'AHAMOVE'
+export type ShippingQuote = { provider: ShippingProvider; providerLabel: string; serviceLabel: string; weight: number; originalFee: number; shippingFee: number; isFreeShipping: boolean; estimatedDeliveryDate: string | null; isFallback: boolean }
+export type GhnShippingQuote = ShippingQuote
+export const shippingApi = {
+  provinces: async () => (await apiClient.get<ApiEnvelope<{ items: GhnLocation[] }>>('/shipping/locations/provinces')).data.data.items,
+  districts: async (provinceId: number) => (await apiClient.get<ApiEnvelope<{ items: GhnLocation[] }>>('/shipping/locations/districts', { params: { provinceId } })).data.data.items,
+  wards: async (districtId: number) => (await apiClient.get<ApiEnvelope<{ items: GhnLocation[] }>>('/shipping/locations/wards', { params: { districtId } })).data.data.items,
+  quote: async (input: { recipient?: string; phone?: string; province: string; provinceId?: number; district?: string; districtId?: number; ward?: string; wardCode?: string; street?: string; subtotalVnd: number; quantity: number }) => (await apiClient.get<ApiEnvelope<{ shippingOptions: ShippingQuote[] }>>('/shipping/quote', { params: input })).data.data.shippingOptions,
 }
 
 export const paymentApi = {

@@ -21,7 +21,7 @@ Monorepo mô phỏng một nền tảng thương mại điện tử bán sách, 
 - Trang chủ, catalog, tìm kiếm, lọc theo thể loại/giá/đánh giá/ngôn ngữ/định dạng, chi tiết sách, đánh giá và Góc biên tập.
 - Giỏ hàng, yêu thích, tài khoản, lịch sử đơn hàng, địa chỉ giao hàng và đổi mật khẩu.
 - Checkout yêu cầu chọn phương thức thanh toán: COD hoặc VNPay; VNPay hỗ trợ return/IPN có xác minh chữ ký, tự động hủy giao dịch thất bại và xử lý lặp an toàn.
-- Khách chọn `Mặc định theo hệ thống`, GHTK, J&T Express, Viettel Post hoặc GHN. Phí tính theo 5 vùng tỉnh/thành từ Hà Nội, có mức trần 35.000đ và miễn phí theo ngưỡng cài đặt. Hệ thống tạo mã vận đơn khi lập đơn.
+- Kiến trúc Shipping Adapter kết nối GHN, Lalamove và AhaMove Sandbox: GHN giao tiêu chuẩn toàn quốc; Lalamove và AhaMove giao hỏa tốc nội thành Hà Nội. Checkout trả báo giá theo địa chỉ, tạo vận đơn sau khi đơn COD được tạo hoặc VNPay thanh toán thành công, lưu liên kết theo dõi và hỗ trợ hủy/đồng bộ trạng thái theo hãng. Khi nhà cung cấp hỏa tốc chưa cấu hình hoặc tạm thời không khả dụng, hiển thị cước ước tính dự phòng.
 - Cài đặt công khai đồng bộ phí giao hàng, phương thức thanh toán, liên hệ hiệu sách và chế độ/lịch bảo trì.
 
 ### Admin Portal
@@ -85,9 +85,21 @@ SMTP_PORT=465
 SMTP_USER=your-email@gmail.com
 SMTP_PASS=your-16-char-app-password
 EMAIL_FROM="BookStores <your-email@gmail.com>"
+GHN_API_BASE_URL=https://dev-online-gateway.ghn.vn/shiip/public-api
+GHN_API_TOKEN=<your-ghn-sandbox-token>
+GHN_SHOP_ID=<your-ghn-shop-id>
+LALAMOVE_API_BASE_URL=https://rest.sandbox.lalamove.com/v3
+LALAMOVE_API_KEY=<your-lalamove-sandbox-key>
+LALAMOVE_API_SECRET=<your-lalamove-sandbox-secret>
+LALAMOVE_MARKET=VN
+AHAMOVE_API_BASE_URL=https://partner-apistg.ahamove.com/v3
+AHAMOVE_API_KEY=<your-ahamove-sandbox-key>
+AHAMOVE_SHOP_MOBILE=<your-ahamove-sandbox-mobile>
 SHIPPING_FEE_VND=30000
 FREE_SHIPPING_THRESHOLD_VND=500000
 ```
+
+GHN phục vụ toàn quốc; Lalamove và AhaMove chỉ được cung cấp khi địa chỉ nhận ở Hà Nội. GHN cần `GHN_API_TOKEN` và `GHN_SHOP_ID` để tra địa giới, lấy cước/ngày giao và tạo vận đơn. Lalamove dùng `LALAMOVE_API_KEY`/`LALAMOVE_API_SECRET`; AhaMove dùng `AHAMOVE_API_KEY`/`AHAMOVE_SHOP_MOBILE`. Nếu thiếu thông tin hãng hỏa tốc, báo giá dùng ước tính an toàn và mã dự phòng được đánh dấu rõ trong Admin, không thể đồng bộ mã đó với Sandbox.
 
 Để bật Gmail SMTP, bật **2-Step Verification** cho tài khoản Google rồi tạo **App Password 16 ký tự**. Dùng App Password ở `SMTP_PASS`, không dùng mật khẩu đăng nhập Google. Nếu để trống `SMTP_USER` hoặc `SMTP_PASS`, email chuyển sang fallback ghi log và không chặn luồng đặt đơn; email thực tế sẽ không được gửi. `EMAIL_FROM` có thể bỏ trống để Backend tự ghép `BookStores <SMTP_USER>`.
 

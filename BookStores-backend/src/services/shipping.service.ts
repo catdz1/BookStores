@@ -1,59 +1,105 @@
-export const SHIPPING_CARRIERS = ['GHTK', 'JNT', 'VTP', 'GHN'] as const
-export type ShippingCarrier = typeof SHIPPING_CARRIERS[number]
-export type ShippingSelection = 'SYSTEM_DEFAULT' | ShippingCarrier
+import { env } from '../config/env.js'
+import { HttpError } from '../lib/http-error.js'
+import { prisma } from '../lib/prisma.js'
+import { ahamoveService, mapAhamoveStatus } from './ahamove.service.js'
+import { ghnShippingService, mapGhnOrderStatus } from './ghn.service.js'
+import { lalamoveService, mapLalamoveStatus, type ShippingAddress } from './lalamove.service.js'
 
-const nearby = new Set(['hai phong', 'bac ninh', 'hung yen', 'hai duong', 'vinh phuc', 'quang ninh', 'ha nam', 'nam dinh', 'ninh binh', 'thai binh', 'phu tho', 'bac giang', 'thai nguyen', 'hoa binh'])
-const northernHighlands = new Set(['lao cai', 'yen bai', 'son la', 'dien bien', 'lai chau', 'ha giang', 'cao bang', 'bac kan', 'tuyen quang', 'lang son', 'thanh hoa', 'nghe an', 'ha tinh'])
-const centralAndHighlands = new Set(['quang binh', 'quang tri', 'thua thien hue', 'hue', 'da nang', 'quang nam', 'quang ngai', 'binh dinh', 'phu yen', 'khanh hoa', 'kon tum', 'gia lai', 'dak lak', 'dak nong', 'lam dong'])
-
-export function normalizeProvince(province: string) {
-  return province.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLocaleLowerCase('vi-VN').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(thanh pho|tp|tinh)\s+/, '')
+export type ShippingProvider = 'GHN' | 'LALAMOVE' | 'AHAMOVE'
+export type GhnAddress = { provinceId?: number; districtId?: number; wardCode?: string; province?: string; district?: string; ward?: string; recipient?: string; phone?: string; street?: string }
+export type ShippingQuote = { provider: ShippingProvider; providerLabel: string; serviceLabel: string; originalFee: number; shippingFee: number; isFreeShipping: boolean; estimatedDeliveryDate: string | null; isFallback: boolean; weight: number }
+export type ShippingOrderRecord = {
+  id: string; shippingProvider: string; trackingCode: string | null; recipient: string; phone: string; province: string; district: string; ward: string; street: string
+  provinceId: number | null; districtId: number | null; wardCode: string | null; totalVnd: number; subtotalVnd: number; paymentMethod: string; items: Array<{ titleSnapshot: string; quantity: number }>
 }
+const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase()
+// GHN's official province ID for Hanoi is 201. Using both the selected
+// province ID and its display name avoids excluding the express options when
+// a saved address has a missing or localized name.
+const inHanoi = (province: string, provinceId?: number) => provinceId === 201 || normalize(province).includes('ha noi')
+const shippingAddress = (order: ShippingOrderRecord): ShippingAddress => ({ recipient: order.recipient, phone: order.phone, province: order.province, district: order.district, ward: order.ward, street: order.street })
 
-export function shippingZone(province: string): 1 | 2 | 3 | 4 | 5 {
-  const normalized = normalizeProvince(province)
-  if (normalized === 'ha noi' || normalized === 'hanoi') return 1
-  if (nearby.has(normalized)) return 2
-  if (northernHighlands.has(normalized)) return 3
-  if (centralAndHighlands.has(normalized)) return 4
-  return 5
-}
-
-export function resolveCarrier(selection: ShippingSelection, province: string): ShippingCarrier {
-  if (selection !== 'SYSTEM_DEFAULT') return selection
-  return shippingZone(province) <= 3 ? 'GHTK' : 'GHN'
-}
-
-export function calculateShippingFee(province: string, selection: ShippingSelection, netSubtotalVnd: number, freeShippingThresholdVnd: number) {
-  const zone = shippingZone(province)
-  const resolvedCarrier = resolveCarrier(selection, province)
-  if (netSubtotalVnd >= freeShippingThresholdVnd) return { feeVnd: 0, isFreeShipping: true, resolvedCarrier, zone }
-  const zoneBase = [15_000, 20_000, 25_000, 30_000, 35_000][zone - 1]!
-  const surcharge = selection === 'SYSTEM_DEFAULT' ? 0 : ({ GHTK: 0, JNT: 1_000, VTP: 2_000, GHN: 3_000 } as const)[selection]
-  return { feeVnd: Math.min(zoneBase + surcharge, 35_000), isFreeShipping: false, resolvedCarrier, zone }
-}
-
-export const carrierOptions = [
-  { value: 'SYSTEM_DEFAULT', label: 'Mặc định theo hệ thống' },
-  { value: 'GHTK', label: 'Giao Hàng Tiết Kiệm' },
-  { value: 'JNT', label: 'J&T Express' },
-  { value: 'VTP', label: 'Viettel Post' },
-  { value: 'GHN', label: 'Giao Hàng Nhanh' },
-] as const
-
-export const carrierLabel = (carrier: string | null | undefined) => ({ GHTK: 'Giao Hàng Tiết Kiệm (GHTK)', JNT: 'J&T Express (JNT)', VTP: 'Viettel Post (VTP)', GHN: 'Giao Hàng Nhanh (GHN)' }[carrier ?? ''] ?? carrier ?? 'Chưa xác định')
-
-export async function getFreeShippingThreshold() {
-  const [{ env }, { prisma }] = await Promise.all([import('../config/env.js'), import('../lib/prisma.js')])
+async function pricingSettings() {
   const setting = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const options = setting?.value && typeof setting.value === 'object' && !Array.isArray(setting.value) ? setting.value as Record<string, unknown> : {}
-  return Number.isSafeInteger(options.freeShippingThresholdVnd) ? Number(options.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND
+  return {
+    freeShippingThresholdVnd: Number.isSafeInteger(options.freeShippingThresholdVnd) ? Number(options.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND,
+    fallbackFeeVnd: Number.isSafeInteger(options.shippingFeeVnd) ? Number(options.shippingFeeVnd) : env.SHIPPING_FEE_VND,
+  }
 }
 
-export async function getShippingOptions(province: string, subtotalVnd: number) {
-  const threshold = await getFreeShippingThreshold()
-  return carrierOptions.map(({ value, label }) => {
-    const result = calculateShippingFee(province, value, subtotalVnd, threshold)
-    return { ...result, value, label, estimatedDays: result.zone === 1 ? '1–2 ngày' : result.zone === 2 ? '2–3 ngày' : result.zone === 3 ? '3–4 ngày' : result.zone === 4 ? '3–5 ngày' : '4–6 ngày' }
-  })
+export async function getShippingQuotes(input: GhnAddress & { subtotalVnd: number; quantity: number }): Promise<ShippingQuote[]> {
+  const settings = await pricingSettings()
+  const ghn = await ghnShippingService.quote({ province: input.province ?? '', provinceId: input.provinceId, districtId: input.districtId, wardCode: input.wardCode, subtotalVnd: input.subtotalVnd, quantity: input.quantity, ...settings })
+  const ghnQuote: ShippingQuote = { ...ghn, provider: 'GHN', providerLabel: 'Giao Hàng Nhanh (GHN)', serviceLabel: 'Giao tiêu chuẩn toàn quốc · 1–2 ngày' }
+  if (!inHanoi(input.province ?? '', input.provinceId)) return [ghnQuote]
+  if (!input.recipient || !input.phone || !input.district || !input.street) {
+    const placeholder = (provider: ShippingProvider, label: string, serviceLabel: string, baseFee: number, hours: number): ShippingQuote => {
+      const free = input.subtotalVnd >= settings.freeShippingThresholdVnd
+      const originalFee = Math.min(baseFee, baseFee + Math.max(0, input.quantity - 1) * 4_000)
+      return { provider, providerLabel: label, serviceLabel, originalFee, shippingFee: free ? 0 : originalFee, isFreeShipping: free, estimatedDeliveryDate: new Date(Date.now() + hours * 3_600_000).toISOString(), isFallback: true, weight: Math.max(350, input.quantity * 350) }
+    }
+    return [ghnQuote, placeholder('LALAMOVE', 'Lalamove', 'Giao hỏa tốc nội thành · khoảng 2 giờ', 45_000, 2), placeholder('AHAMOVE', 'AhaMove', 'Giao siêu tốc nội thành · khoảng 2–4 giờ', 55_000, 3)]
+  }
+  const address: ShippingAddress = { recipient: input.recipient, phone: input.phone, province: input.province ?? '', district: input.district, ward: input.ward ?? '', street: input.street }
+  const [lala, aha] = await Promise.all([
+    lalamoveService.quote(address, input.quantity, input.subtotalVnd, settings.freeShippingThresholdVnd),
+    ahamoveService.quote(address, input.quantity, input.subtotalVnd, settings.freeShippingThresholdVnd),
+  ])
+  return [ghnQuote, lala, aha]
 }
+
+export async function getShippingQuote(input: GhnAddress & { provider?: ShippingProvider; subtotalVnd: number; quantity: number }) {
+  const quotes = await getShippingQuotes(input)
+  const provider = input.provider ?? 'GHN'
+  const quote = quotes.find((item) => item.provider === provider)
+  if (!quote) throw new HttpError(400, 'Đơn vị vận chuyển này chưa phục vụ địa chỉ đã chọn.', 'SHIPPING_PROVIDER_UNAVAILABLE')
+  return quote
+}
+
+export async function getGhnShippingQuote(input: GhnAddress & { subtotalVnd: number; quantity: number }) {
+  return getShippingQuote({ ...input, provider: 'GHN' })
+}
+
+export class ShippingService {
+  async quote(input: GhnAddress & { provider?: ShippingProvider; subtotalVnd: number; quantity: number }) { return getShippingQuote(input) }
+  async quotes(input: GhnAddress & { subtotalVnd: number; quantity: number }) { return getShippingQuotes(input) }
+  async create(order: ShippingOrderRecord) {
+    if (order.shippingProvider !== 'GHN' && !inHanoi(order.province, order.provinceId ?? undefined)) throw new HttpError(409, 'Lalamove và AhaMove chỉ phục vụ khu vực Hà Nội.', 'SHIPPING_PROVIDER_UNAVAILABLE')
+    if (order.shippingProvider === 'GHN') {
+      const address = shippingAddress(order)
+      const trackingCode = await ghnShippingService.createShipment({ orderId: order.id, toName: address.recipient, phone: address.phone, address: [address.street, address.ward, address.district, address.province].filter(Boolean).join(', '), districtId: order.districtId ?? undefined, wardCode: order.wardCode ?? undefined, codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0, content: order.items.map((item) => `${item.titleSnapshot} x${item.quantity}`).join(', '), quantity: order.items.reduce((n, item) => n + item.quantity, 0), orderValue: order.totalVnd })
+      return trackingCode ? { trackingCode, trackingUrl: null } : null
+    }
+    if (order.shippingProvider === 'LALAMOVE') return lalamoveService.create({ orderId: order.id, address: shippingAddress(order), codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0 })
+    if (order.shippingProvider === 'AHAMOVE') return ahamoveService.create({ orderId: order.id, address: shippingAddress(order), codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0, quantity: order.items.reduce((n, item) => n + item.quantity, 0), subtotalVnd: order.subtotalVnd })
+    throw new HttpError(400, 'Đơn vị vận chuyển không được hỗ trợ.', 'UNSUPPORTED_SHIPPING_PROVIDER')
+  }
+  async cancel(provider: string, trackingCode: string | null) {
+    if (!trackingCode || /^(LLM|AHA)\d/.test(trackingCode)) return
+    try {
+      if (provider === 'GHN') await ghnShippingService.cancelShipment(trackingCode)
+      else if (provider === 'LALAMOVE') await lalamoveService.cancel(trackingCode)
+      else if (provider === 'AHAMOVE') await ahamoveService.cancel(trackingCode)
+    } catch (error) { console.error(`[${provider}] Could not cancel shipment.`, error) }
+  }
+  async detail(provider: string, trackingCode: string) {
+    if (/^(LLM|AHA)\d/.test(trackingCode)) throw new HttpError(409, 'Đây là mã tham chiếu dự phòng; chưa có vận đơn trên Sandbox.', 'SHIPPING_FALLBACK_REFERENCE')
+    if (provider === 'GHN') {
+      const response = await ghnShippingService.shipmentDetail(trackingCode)
+      return { rawStatus: response.status ?? '', orderStatus: mapGhnOrderStatus(response.status ?? '') }
+    }
+    if (provider === 'LALAMOVE') {
+      const response = await lalamoveService.detail(trackingCode)
+      const status = response.data?.status ?? ''
+      return { rawStatus: status, orderStatus: mapLalamoveStatus(status) }
+    }
+    if (provider === 'AHAMOVE') {
+      const response = await ahamoveService.detail(trackingCode)
+      const status = response.status ?? ''
+      return { rawStatus: status, orderStatus: mapAhamoveStatus(status) }
+    }
+    throw new HttpError(400, 'Đơn vị vận chuyển không được hỗ trợ.', 'UNSUPPORTED_SHIPPING_PROVIDER')
+  }
+}
+export const shippingService = new ShippingService()

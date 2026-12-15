@@ -79,8 +79,11 @@ model Address {
   recipient String
   phone     String
   province  String
+  provinceId Int?
   district  String
+  districtId Int?
   ward      String
+  wardCode  String?
   street    String
   isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -201,10 +204,15 @@ model Order {
   recipient     String
   phone         String
   province      String
+    provinceId    Int?
   district      String
+    districtId    Int?
   ward          String
+    wardCode      String?
   street        String
   customerNote  String?
+  shippingProvider String @default("GHN")
+  shippingTrackingUrl String?
   carrierName   String?
   trackingCode  String?
   placedAt      DateTime      @default(now())

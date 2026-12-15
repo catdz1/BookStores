@@ -6,7 +6,7 @@ Cổng quản trị độc lập dùng React, TypeScript và Vite, gọi REST AP
 
 - Dashboard và biểu đồ doanh thu/số đơn theo tuần, tháng, năm; doanh thu và đơn hoàn thành chỉ tính đơn `DELIVERED`.
 - Quản lý catalog, giá, ảnh, tồn kho, thể loại, khách hàng, đơn hàng và Góc biên tập.
-- Theo dõi đơn tự làm mới định kỳ; cảnh báo đơn VNPay tự hủy. Quản lý trạng thái giao hàng, mã vận đơn đã tạo khi đặt và ghi chú nội bộ.
+- Theo dõi đơn tự làm mới định kỳ; cảnh báo đơn VNPay tự hủy. Quản lý nhà vận chuyển, xem mã vận đơn/liên kết theo dõi và đồng bộ trạng thái GHN, Lalamove hoặc AhaMove qua API chung.
 - Cấu hình cửa hàng, vận chuyển, thanh toán, ngưỡng tồn kho và lịch bảo trì.
 - Xem trạng thái Gmail SMTP và gửi email kiểm thử từ trang Cài đặt.
 

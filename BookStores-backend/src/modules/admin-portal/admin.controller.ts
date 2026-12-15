@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js'
 import { routeParam } from '../../lib/route-param.js'
 import { updateAdminOrder } from '../orders/orders.service.js'
 import { activeInputSchema, adminBookSchema, adminOrderSchema, bookListQuerySchema, categorySchema, changePasswordSchema, customerCreateSchema, customerQuerySchema, customerUpdateSchema, editorialSchema, orderListQuerySchema, orderNoteSchema, reorderCategoriesSchema, settingsSchema, statusInputSchema, testEmailSchema } from './admin.schemas.js'
-import { adjustBookStock, changeAdminPassword, createAdminBook, createAdminCustomer, createAdminOrder, deleteAdminBook, getAdminCustomer, getAdminOrder, getAdminSettings, getDashboard, listAdminBooks, listAdminCategories, listAdminCustomers, listAdminOrders, saveAdminSettings, setAdminCustomerStatus, updateAdminBook, updateAdminCustomer } from './admin.service.js'
+import { adjustBookStock, changeAdminPassword, createAdminBook, createAdminCustomer, createAdminOrder, deleteAdminBook, getAdminCustomer, getAdminOrder, getAdminSettings, getDashboard, listAdminBooks, listAdminCategories, listAdminCustomers, listAdminOrders, saveAdminSettings, setAdminCustomerStatus, syncGhnOrderStatus, updateAdminBook, updateAdminCustomer } from './admin.service.js'
 import { slugify } from '../catalog/catalog.service.js'
 import { env, hasEmailConfig } from '../../config/env.js'
 import { sendTestEmail } from '../../services/email.service.js'
@@ -42,6 +42,8 @@ export const adminController = {
   orders: (async (req, res) => { const query = orderListQuerySchema.parse(req.query); res.json({ success: true, data: await listAdminOrders(query) }) }) satisfies RequestHandler,
   createOrder: (async (req, res) => { const input = adminOrderSchema.parse(req.body); res.status(201).json({ success: true, data: { order: await createAdminOrder(input, req.ip || '127.0.0.1') } }) }) satisfies RequestHandler,
   orderDetail: (async (req, res) => { res.json({ success: true, data: { order: await getAdminOrder(routeParam(req, 'id')) } }) }) satisfies RequestHandler,
+  syncGhnOrder: (async (req, res) => { res.json({ success: true, data: await syncGhnOrderStatus(routeParam(req, 'id')) }) }) satisfies RequestHandler,
+  syncShippingOrder: (async (req, res) => { res.json({ success: true, data: await syncGhnOrderStatus(routeParam(req, 'id')) }) }) satisfies RequestHandler,
   orderStatus: (async (req, res) => { const input = statusInputSchema.parse(req.body); const orderId = routeParam(req, 'id'); await updateAdminOrder(orderId, input.status, req.user!.fullName, input.reason); res.json({ success: true, data: { order: await getAdminOrder(orderId) } }) }) satisfies RequestHandler,
   orderNote: (async (req, res) => {
     const input = orderNoteSchema.parse(req.body)

@@ -10,8 +10,9 @@ import { slugify } from '../catalog/catalog.service.js'
 import { customerTier } from './admin.schemas.js'
 import { getEffectiveMaintenanceSettings } from '../settings/maintenance-state.service.js'
 import { reserveOrderInventory, restoreOrderInventory } from '../orders/order-inventory.js'
-import { calculateShippingFee } from '../../services/shipping.service.js'
-import { initialShipmentFields } from '../../services/tracking-code.js'
+import { getShippingQuote, shippingService } from '../../services/shipping.service.js'
+import { createShippingForOrder } from '../orders/ghn-order.service.js'
+import { sendOrderShippingEmail } from '../../services/email.service.js'
 import { sendOrderConfirmationEmail } from '../../services/email.service.js'
 
 const orderInclude = { items: { include: { book: { select: { isbn: true } } } }, payment: true, user: { select: { id: true, email: true, fullName: true, phone: true } }, notes: { orderBy: { createdAt: 'desc' as const } } }
@@ -234,7 +235,7 @@ export async function getAdminOrder(id: string) {
 }
 
 export async function createAdminOrder(input: {
-  userId: string; paymentMethod: 'COD' | 'VNPAY'; recipient: string; phone: string; province: string; district: string; ward: string; street: string; customerNote?: string | null
+  userId: string; paymentMethod: 'COD' | 'VNPAY'; shippingProvider: 'GHN' | 'LALAMOVE' | 'AHAMOVE'; recipient: string; phone: string; province: string; provinceId: number; district: string; districtId: number; ward: string; wardCode: string; street: string; customerNote?: string | null
   items: Array<{ bookId: string; quantity: number }>
 }, ipAddress = '127.0.0.1') {
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
@@ -265,9 +266,8 @@ export async function createAdminOrder(input: {
         return sum + effectiveBookPrice(book) * item.quantity
       }, 0)
       if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0 || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
-      const shippingThreshold = Number.isSafeInteger(paymentOptions.freeShippingThresholdVnd) ? Number(paymentOptions.freeShippingThresholdVnd) : env.FREE_SHIPPING_THRESHOLD_VND
-      const shipping = calculateShippingFee(input.province, 'SYSTEM_DEFAULT', subtotalVnd, shippingThreshold)
-      const shippingVnd = shipping.feeVnd
+      const shipping = await getShippingQuote({ provider: input.shippingProvider, recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street, subtotalVnd, quantity: input.items.reduce((total, item) => total + item.quantity, 0) })
+      const shippingVnd = shipping.shippingFee
       const totalVnd = subtotalVnd + shippingVnd
       if (!Number.isSafeInteger(totalVnd) || totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const generatedOrderNumber = makeOrderNumber()
@@ -275,16 +275,16 @@ export async function createAdminOrder(input: {
         data: {
           orderNumber: generatedOrderNumber, userId: user.id,
           status: input.paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
-          paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd, ...initialShipmentFields(shipping.resolvedCarrier),
+          paymentMethod: input.paymentMethod, subtotalVnd, discountVnd: 0, shippingVnd, totalVnd, shippingProvider: input.shippingProvider, carrierName: input.shippingProvider, trackingCode: null, shippingTrackingUrl: null,
           inventoryReservedAt: new Date(),
-          recipient: input.recipient, phone: input.phone, province: input.province, district: input.district, ward: input.ward, street: input.street,
+          recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street,
           customerNote: input.customerNote || null,
           items: { create: input.items.map((item) => { const book = byId.get(item.bookId)!; return { bookId: book.id, titleSnapshot: book.title, authorSnapshot: book.author, coverSnapshot: book.coverUrl, priceVnd: effectiveBookPrice(book), quantity: item.quantity } }) },
           payment: { create: { method: input.paymentMethod, status: PaymentStatus.UNPAID, providerOrderCode: input.paymentMethod === PaymentMethod.VNPAY ? generatedOrderNumber : null, expiresAt: input.paymentMethod === PaymentMethod.VNPAY ? expiresAt : null } },
         },
         include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } },
       })
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 })
   } catch (error) {
     if (error instanceof HttpError) throw error
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Kho sách vừa được cập nhật bởi giao dịch khác. Vui lòng tải lại và thử lại.', 'ORDER_INVENTORY_CONFLICT')
@@ -309,6 +309,8 @@ export async function createAdminOrder(input: {
     }
   }
   if (order.paymentMethod === PaymentMethod.COD) {
+    await createShippingForOrder(order.id)
+    order = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
     void prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } }).then((emailSettings) => {
       const options = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
       if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(order.user.email, order).catch((error) => console.error('Admin order confirmation email failed', error))
@@ -317,6 +319,37 @@ export async function createAdminOrder(input: {
   return order
 }
 
+export async function syncShippingOrderStatus(orderId: string) {
+  const current = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { email: true } } } })
+  if (!current) throw new HttpError(404, 'Order not found.', 'ORDER_NOT_FOUND')
+  if (!current.trackingCode) throw new HttpError(409, 'Order has no shipping tracking code.', 'SHIPPING_TRACKING_NOT_FOUND')
+  const detail = await shippingService.detail(current.shippingProvider, current.trackingCode)
+  const rawStatus = detail.rawStatus
+  const nextStatus = detail.orderStatus ? OrderStatus[detail.orderStatus] : current.status
+  let changed = false
+  if (nextStatus !== current.status) {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.order.updateMany({ where: { id: current.id, status: current.status }, data: {
+        status: nextStatus,
+        ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date(), ...(current.paymentStatus === PaymentStatus.UNPAID ? { paymentStatus: PaymentStatus.FAILED } : {}) } : {}),
+        ...(nextStatus === OrderStatus.DELIVERED && current.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: current.paidAt ?? new Date() } : {}),
+      } })
+      if (updated.count !== 1) throw new HttpError(409, 'Order changed during shipping sync. Retry the sync.', 'ORDER_STATUS_CONFLICT')
+      if (nextStatus === OrderStatus.CANCELLED) {
+        if (current.inventoryReservedAt) await restoreOrderInventory(tx, current.items)
+        if (current.promotionId) await tx.promotion.updateMany({ where: { id: current.promotionId, usageCount: { gt: 0 } }, data: { usageCount: { decrement: 1 } } })
+        if (current.payment && current.paymentStatus === PaymentStatus.UNPAID) await tx.payment.update({ where: { id: current.payment.id }, data: { status: PaymentStatus.FAILED } })
+      }
+      if (nextStatus === OrderStatus.DELIVERED && current.paymentMethod === PaymentMethod.COD && current.payment) await tx.payment.update({ where: { id: current.payment.id }, data: { status: PaymentStatus.PAID, paidAt: current.payment.paidAt ?? current.paidAt ?? new Date() } })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    changed = true
+  }
+  const order = await getAdminOrder(orderId)
+  if (changed && nextStatus === OrderStatus.SHIPPED) void sendOrderShippingEmail(current.user.email, order).catch((error) => console.error('Order shipping email failed', error))
+  return { order, provider: current.shippingProvider, rawStatus, changed }
+}
+
+export const syncGhnOrderStatus = syncShippingOrderStatus
 export async function listAdminCustomers(query: { q?: string; segment?: 'loyal' | 'new' | 'potential' | 'blocked'; sort: 'spending_desc' | 'orders_desc' | 'newest'; page: number; limit: number }) {
   const users = await prisma.user.findMany({ where: { role: UserRole.CUSTOMER }, orderBy: { createdAt: 'desc' } })
   const customerIds = users.map((user) => user.id)

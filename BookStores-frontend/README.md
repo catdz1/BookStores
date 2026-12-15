@@ -6,8 +6,7 @@ Website dành cho độc giả, xây dựng bằng React, TypeScript, Vite, Tail
 
 - Trang chủ, tìm kiếm/lọc catalog, chi tiết sách, đánh giá đã mua, sách yêu thích và Góc biên tập.
 - Đăng ký/đăng nhập, Google OAuth, hồ sơ, đổi mật khẩu, địa chỉ giao hàng và lịch sử đơn.
-- Giỏ hàng và checkout COD/VNPay; bắt buộc chọn phương thức thanh toán và đơn vị vận chuyển trước khi đặt.
-- Chọn mặc định theo hệ thống, GHTK, J&T Express, Viettel Post hoặc GHN. Backend tính phí theo vùng địa lý từ Hà Nội, mức trần 35.000đ và ngưỡng miễn phí trong cài đặt.
+- Giỏ hàng và checkout COD/VNPay; khách chọn địa chỉ GHN ba cấp. Báo giá hiển thị dịch vụ GHN toàn quốc và, tại Hà Nội, lựa chọn giao hỏa tốc Lalamove/AhaMove cùng cước và thời gian dự kiến.
 - Trang trả kết quả VNPay gọi Backend để hiển thị trạng thái thanh toán/hủy. Trang storefront đọc cài đặt công khai, gồm phí giao hàng và bảo trì.
 
 ## Yêu cầu và chạy local

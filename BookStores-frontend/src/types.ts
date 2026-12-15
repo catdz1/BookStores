@@ -12,15 +12,15 @@ export type EditorialPost = { id: string; slug: string; title: string; excerpt: 
 export type EditorialList = { featured: EditorialPost | null; items: EditorialPost[]; mentionedBooks: Book[] }
 export type EditorialDetail = { post: EditorialPost; mentionedBooks: Book[] }
 export type ContactMessage = { id: string; name: string; email: string; subject: string; message: string; status: string; createdAt: string }
-export type Address = { id: string; label: string; recipient: string; phone: string; province: string; district: string; ward: string; street: string; isDefault: boolean }
+export type Address = { id: string; label: string; recipient: string; phone: string; province: string; provinceId: number | null; district: string; districtId: number | null; ward: string; wardCode: string | null; street: string; isDefault: boolean }
 export type CartLine = { id: string; bookId: string; quantity: number; book: Book; lineTotalVnd: number; isAvailable?: boolean }
 export type Cart = { id?: string; items: CartLine[]; subtotalVnd: number; itemCount: number }
 export type OrderItem = { id: string; titleSnapshot: string; authorSnapshot: string; coverSnapshot: string | null; priceVnd: number; quantity: number }
 export type Order = {
   id: string; orderNumber: string; status: string; paymentStatus: string; paymentMethod: 'COD' | 'VNPAY'
   subtotalVnd: number; discountVnd: number; shippingVnd: number; totalVnd: number
-  recipient: string; phone: string; province: string; district: string; ward: string; street: string
-  customerNote: string | null; createdAt: string; carrierName: string | null; trackingCode: string | null; items: OrderItem[]
+  recipient: string; phone: string; province: string; provinceId: number | null; district: string; districtId: number | null; ward: string; wardCode: string | null; street: string
+  customerNote: string | null; createdAt: string; shippingProvider?: 'GHN' | 'LALAMOVE' | 'AHAMOVE'; shippingTrackingUrl?: string | null; carrierName: string | null; trackingCode: string | null; items: OrderItem[]
   payment: { checkoutUrl: string | null; qrCode: string | null; expiresAt: string | null } | null
 }
 export type ApiEnvelope<T> = { success: boolean; data: T; message?: string }

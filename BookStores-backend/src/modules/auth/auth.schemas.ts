@@ -48,8 +48,11 @@ export const addressSchema = z.object({
   recipient: z.string().trim().min(2).max(120),
   phone: z.string().trim().max(24).transform(normalizeVietnamesePhone).refine(isVietnamesePhone, 'Số điện thoại Việt Nam không hợp lệ.'),
   province: z.string().trim().min(1).max(100),
+  provinceId: z.number().int().positive().nullable().optional(),
   district: z.string().trim().min(1).max(100),
+  districtId: z.number().int().positive().nullable().optional(),
   ward: z.string().trim().min(1).max(100),
+  wardCode: z.string().trim().min(1).max(24).nullable().optional(),
   street: z.string().trim().min(3).max(200),
   isDefault: z.boolean().default(false),
 })

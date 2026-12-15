@@ -1,4 +1,4 @@
-﻿export const VNPAY_PAYMENT_TTL_MS = 15 * 60_000
+export const VNPAY_PAYMENT_TTL_MS = 15 * 60_000
 export const VNPAY_CLEANUP_INTERVAL_MS = 5 * 60_000
 
 export type ExpirableVnpayOrder = {

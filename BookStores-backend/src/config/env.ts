@@ -7,6 +7,16 @@ const schema = z.object({
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   PORT: z.coerce.number().int().positive().default(4000),
   RATE_LIMIT_TESTS: z.enum(['true', 'false']).default('false'),
+  GHN_API_BASE_URL: z.string().url().default('https://dev-online-gateway.ghn.vn/shiip/public-api'),
+  GHN_API_TOKEN: z.string().trim().optional().or(z.literal('')),
+  GHN_SHOP_ID: z.preprocess((value) => value === '' ? undefined : value, z.coerce.number().int().positive().optional()),
+  LALAMOVE_API_BASE_URL: z.string().url().default('https://rest.sandbox.lalamove.com/v3'),
+  LALAMOVE_API_KEY: z.string().trim().optional().or(z.literal('')),
+  LALAMOVE_API_SECRET: z.string().optional().or(z.literal('')),
+  LALAMOVE_MARKET: z.string().trim().min(2).default('VN'),
+  AHAMOVE_API_BASE_URL: z.string().url().default('https://partner-apistg.ahamove.com/v3'),
+  AHAMOVE_API_KEY: z.string().trim().optional().or(z.literal('')),
+  AHAMOVE_SHOP_MOBILE: z.string().trim().optional().or(z.literal('')),
   DATABASE_URL: z.string().min(1),
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
   STOREFRONT_ORIGIN: z.string().url().default('http://localhost:5173'),
@@ -70,6 +80,11 @@ export const env = {
   SMTP_USER: parsed.data.SMTP_USER || undefined,
   SMTP_PASS: parsed.data.SMTP_PASS || undefined,
   EMAIL_FROM: parsed.data.EMAIL_FROM || (parsed.data.SMTP_USER ? `BookStores <${parsed.data.SMTP_USER}>` : 'BookStores <no-reply@example.com>'),
+  GHN_API_TOKEN: parsed.data.GHN_API_TOKEN || undefined,
+  LALAMOVE_API_KEY: parsed.data.LALAMOVE_API_KEY || undefined,
+  LALAMOVE_API_SECRET: parsed.data.LALAMOVE_API_SECRET || undefined,
+  AHAMOVE_API_KEY: parsed.data.AHAMOVE_API_KEY || undefined,
+  AHAMOVE_SHOP_MOBILE: parsed.data.AHAMOVE_SHOP_MOBILE || undefined,
 } as const
 
 export function hasVnpayConfig() {

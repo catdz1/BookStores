@@ -43,6 +43,16 @@ services:
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       VNPAY_URL: ${VNPAY_URL:-https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html}
       VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:5173/payment/vnpay-return}
+      GHN_API_BASE_URL: ${GHN_API_BASE_URL:-https://dev-online-gateway.ghn.vn/shiip/public-api}
+      GHN_API_TOKEN: ${GHN_API_TOKEN:-}
+      GHN_SHOP_ID: ${GHN_SHOP_ID:-}
+      LALAMOVE_API_BASE_URL: ${LALAMOVE_API_BASE_URL:-https://rest.sandbox.lalamove.com/v3}
+      LALAMOVE_API_KEY: ${LALAMOVE_API_KEY:-}
+      LALAMOVE_API_SECRET: ${LALAMOVE_API_SECRET:-}
+      LALAMOVE_MARKET: ${LALAMOVE_MARKET:-VN}
+      AHAMOVE_API_BASE_URL: ${AHAMOVE_API_BASE_URL:-https://partner-apistg.ahamove.com/v3}
+      AHAMOVE_API_KEY: ${AHAMOVE_API_KEY:-}
+      AHAMOVE_SHOP_MOBILE: ${AHAMOVE_SHOP_MOBILE:-}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
