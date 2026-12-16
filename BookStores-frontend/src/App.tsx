@@ -10,6 +10,7 @@ const LoginPage = lazy(() => import('./features/auth/auth-pages').then(module =>
 const RegisterPage = lazy(() => import('./features/auth/auth-pages').then(module => ({ default: module.RegisterPage })))
 const ForgotPasswordPage = lazy(() => import('./features/auth/auth-pages').then(module => ({ default: module.ForgotPasswordPage })))
 const ResetPasswordPage = lazy(() => import('./features/auth/auth-pages').then(module => ({ default: module.ResetPasswordPage })))
+const VerifyEmailPage = lazy(() => import('./features/auth/verify-email-page'))
 const HomePage = lazy(() => import('./pages/storefront').then(module => ({ default: module.HomePage })))
 const BooksPage = lazy(() => import('./pages/storefront').then(module => ({ default: module.BooksPage })))
 const BookPage = lazy(() => import('./pages/storefront').then(module => ({ default: module.BookPage })))
@@ -63,6 +64,7 @@ function AppRoutes() {
       <Route path="register" element={<RegisterPage/>}/>
       <Route path="forgot-password" element={<ForgotPasswordPage/>}/>
       <Route path="reset-password" element={<ResetPasswordPage/>}/>
+      <Route path="verify-email" element={<VerifyEmailPage/>}/>
       <Route path="cart" element={<CartPage/>}/>
       <Route path="payment/vnpay-return" element={<PaymentStatusPage/>}/>
       <Route element={<ProtectedRoute/>}>

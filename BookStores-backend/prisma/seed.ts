@@ -130,7 +130,7 @@ async function main() {
   if (email && password) {
     if (password.length < 12) throw new Error('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters.')
     const passwordHash = await bcrypt.hash(password, 12)
-    await prisma.user.upsert({ where: { email }, update: {}, create: { email, fullName: 'BookStores Admin', passwordHash, role: UserRole.ADMIN } })
+    await prisma.user.upsert({ where: { email }, update: {}, create: { email, fullName: 'BookStores Admin', passwordHash, role: UserRole.ADMIN, emailVerifiedAt: new Date() } })
     console.info('Seeded admin account for ' + email)
   } else console.info('Skipped admin bootstrap. Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD to create it.')
 }

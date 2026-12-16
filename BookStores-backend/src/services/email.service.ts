@@ -97,6 +97,18 @@ export async function sendPasswordResetEmail(email: string, fullName: string, to
   return sendEmail({ to: email, subject: `${BRAND} · Đặt lại mật khẩu`, html: emailLayout(content) })
 }
 
+export async function sendEmailVerificationEmail(email: string, fullName: string, token: string) {
+  const verifyUrl = new URL('/verify-email', env.FRONTEND_URL)
+  verifyUrl.searchParams.set('token', token)
+  const content = `<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-size:26px">Xác minh địa chỉ email</h1><p style="font-size:14px;line-height:1.7;color:#75685d">Xin chào ${escapeHtml(fullName)}, vui lòng xác minh địa chỉ email để bảo vệ tài khoản của bạn.</p><p style="margin:24px 0"><a href="${escapeHtml(verifyUrl.toString())}" style="display:inline-block;padding:13px 20px;border-radius:999px;background:#9a3412;color:#fff;text-decoration:none;font-size:14px;font-weight:bold">Xác minh email</a></p><p style="font-size:12px;color:#75685d">Liên kết có hiệu lực trong 30 phút. Nếu bạn không tạo tài khoản, hãy bỏ qua email này.</p>`
+  try {
+    return await sendEmail({ to: email, subject: `${BRAND} · Xác minh địa chỉ email`, html: emailLayout(content) })
+  } catch (error) {
+    console.error('Email verification delivery failed', error)
+    throw new HttpError(502, 'Không gửi được email xác minh. Vui lòng thử gửi lại sau.', 'VERIFICATION_EMAIL_FAILED')
+  }
+}
+
 export async function sendTestEmail(toEmail: string) {
   if (!hasEmailConfig()) throw new HttpError(503, 'Chưa cấu hình SMTP_USER và SMTP_PASS.', 'EMAIL_NOT_CONFIGURED')
   try {

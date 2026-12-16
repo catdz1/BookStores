@@ -29,6 +29,11 @@ const changePasswordFormSchema = z.object({
 type AddressValues = z.infer<typeof addressSchema>
 type ChangePasswordValues = z.infer<typeof changePasswordFormSchema>
 type PasswordFieldName = keyof ChangePasswordValues
+const setPasswordFormSchema = z.object({
+  password: z.string().min(12, 'Mật khẩu cần tối thiểu 12 ký tự.').max(128),
+  confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu.'),
+}).refine((values) => values.password === values.confirmPassword, { path: ['confirmPassword'], message: 'Mật khẩu xác nhận chưa khớp.' })
+type SetPasswordValues = z.infer<typeof setPasswordFormSchema>
 
 function orderStatusText(status: string) { return ({ PENDING_PAYMENT: 'Chờ thanh toán', PLACED: 'Đã tiếp nhận', PROCESSING: 'Đang chuẩn bị', SHIPPED: 'Đang giao', DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy' } as Record<string, string>)[status] ?? status }
 function paymentText(status: string) { return ({ UNPAID: 'Chưa thanh toán', PAID: 'Đã thanh toán', FAILED: 'Thanh toán thất bại', REFUNDED: 'Đã hoàn tiền' } as Record<string, string>)[status] ?? status }
@@ -68,6 +73,9 @@ export function AccountPage() {
   }, [profileSaved])
 
   const updateProfile = useMutation({ mutationFn: addressApi.updateProfile, onSuccess: async () => { setProfileError(''); setProfileSaved(true); setError(''); await client.invalidateQueries({ queryKey: ['auth', 'me'] }) }, onError: (caught) => { setProfileSaved(false); setProfileError(getApiErrorMessage(caught, 'Không thể cập nhật thông tin tài khoản. Vui lòng thử lại.')) } })
+  const [verificationMessage, setVerificationMessage] = useState('')
+  const [verificationError, setVerificationError] = useState('')
+  const resendVerification = useMutation({ mutationFn: authApi.resendVerification, onSuccess: () => { setVerificationError(''); setVerificationMessage('Đã gửi liên kết xác minh đến email của bạn.') }, onError: (caught) => { setVerificationMessage(''); setVerificationError(getApiErrorMessage(caught, 'Không thể gửi email xác minh. Vui lòng thử lại.')) } })
   const addAddress = useMutation({ mutationFn: addressApi.create, onSuccess: async () => { address.reset(emptyAddress); setNotice('Địa chỉ đã được lưu.'); setError(''); await client.invalidateQueries({ queryKey: ['auth', 'me'] }) }, onError: (caught) => setError(getApiErrorMessage(caught)) })
   const updateAddress = useMutation({ mutationFn: ({ id, values }: { id: string; values: AddressValues }) => addressApi.update(id, values), onSuccess: async () => { setEditingAddress(null); address.reset(emptyAddress); setNotice('Địa chỉ đã được cập nhật.'); setError(''); await client.invalidateQueries({ queryKey: ['auth', 'me'] }) }, onError: (caught) => setError(getApiErrorMessage(caught)) })
   const removeAddress = useMutation({ mutationFn: addressApi.remove, onSuccess: async () => { setNotice('Địa chỉ đã được xóa.'); await client.invalidateQueries({ queryKey: ['auth', 'me'] }) }, onError: (caught) => setError(getApiErrorMessage(caught)) })
@@ -83,7 +91,7 @@ export function AccountPage() {
       <nav aria-label="Điều hướng tài khoản" className="rounded-2xl border border-border bg-card p-2"><p className="hidden px-3 pb-3 pt-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted lg:block">Tài khoản của tôi</p><div className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-1">{accountTabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => selectTab(id)} aria-current={activeTab === id ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-3 text-left text-xs transition-colors sm:text-sm lg:text-sm ${activeTab === id ? 'bg-subtle font-semibold text-primary' : 'text-muted hover:bg-background hover:text-foreground'}`}><Icon size={16}/>{label}{activeTab === id && <ArrowRight size={14} className="ml-auto hidden lg:block"/>}</button>)}</div></nav>
 
       <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-6 lg:p-8">
-        {activeTab === 'profile' && <div className="max-w-2xl space-y-6"><div><PanelHeading eyebrow="Hồ sơ của bạn" title="Thông tin tài khoản" description="Cập nhật thông tin liên hệ dùng cho các lần mua sắm tiếp theo."/><form onSubmit={profile.handleSubmit((values) => { clearProfileFeedback(); updateProfile.mutate(values) })} className="mt-7 grid gap-4 sm:grid-cols-2"><Field label="Họ và tên" htmlFor="fullName" error={profile.formState.errors.fullName?.message}><Input id="fullName" autoComplete="name" {...fullNameRegistration} onChange={(event) => { void fullNameRegistration.onChange(event); clearProfileFeedback() }}/></Field><Field label="Email" htmlFor="account-email" hint="Email đăng nhập không thể chỉnh sửa tại đây."><Input id="account-email" type="email" value={account.data?.email ?? ''} disabled className="bg-subtle text-muted"/></Field><Field label="Số điện thoại" htmlFor="phone" error={profile.formState.errors.phone?.message}><Input id="phone" type="tel" autoComplete="tel" {...phoneRegistration} onChange={(event) => { void phoneRegistration.onChange(event); clearProfileFeedback() }}/></Field><div className="flex items-end"><Button type="submit" disabled={updateProfile.isPending}>{updateProfile.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}{!updateProfile.isPending && <Check size={15}/>}</Button></div>{profileError && <div role="alert" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"><span>{profileError}</span></div>}{profileSaved && <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"><Check size={16} className="shrink-0" aria-hidden="true"/><span>Đã cập nhật thông tin tài khoản thành công.</span></div>}</form></div><ChangePasswordCard/></div>}
+        {activeTab === 'profile' && <div className="max-w-2xl space-y-6"><div><PanelHeading eyebrow="Hồ sơ của bạn" title="Thông tin tài khoản" description="Cập nhật thông tin liên hệ dùng cho các lần mua sắm tiếp theo."/><form onSubmit={profile.handleSubmit((values) => { clearProfileFeedback(); updateProfile.mutate(values) })} className="mt-7 grid gap-4 sm:grid-cols-2"><Field label="Họ và tên" htmlFor="fullName" error={profile.formState.errors.fullName?.message}><Input id="fullName" autoComplete="name" {...fullNameRegistration} onChange={(event) => { void fullNameRegistration.onChange(event); clearProfileFeedback() }}/></Field><Field label="Email" htmlFor="account-email" hint="Email đăng nhập không thể chỉnh sửa tại đây."><Input id="account-email" type="email" value={account.data?.email ?? ''} disabled className="bg-subtle text-muted"/></Field><Field label="Số điện thoại" htmlFor="phone" error={profile.formState.errors.phone?.message}><Input id="phone" type="tel" autoComplete="tel" {...phoneRegistration} onChange={(event) => { void phoneRegistration.onChange(event); clearProfileFeedback() }}/></Field><div className="flex items-end"><Button type="submit" disabled={updateProfile.isPending}>{updateProfile.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}{!updateProfile.isPending && <Check size={15}/>}</Button></div>{profileError && <div role="alert" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"><span>{profileError}</span></div>}{profileSaved && <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"><Check size={16} className="shrink-0" aria-hidden="true"/><span>Đã cập nhật thông tin tài khoản thành công.</span></div>}</form><div className="mt-4 rounded-xl border border-border bg-subtle p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">Xác minh email</p><p className="mt-1 text-xs text-muted">{account.data?.emailVerifiedAt ? 'Đã xác minh' : 'Chưa xác minh'} · {account.data?.email}</p></div>{!account.data?.emailVerifiedAt && <Button type="button" variant="outline" disabled={resendVerification.isPending} onClick={() => { setVerificationMessage(''); setVerificationError(''); resendVerification.mutate() }}>{resendVerification.isPending ? 'Đang gửi...' : 'Gửi lại email xác minh'}</Button>}</div>{verificationMessage && <p role="status" className="mt-3 text-sm text-emerald-800">{verificationMessage}</p>}{verificationError && <p role="alert" className="mt-3 text-sm text-red-700">{verificationError}</p>}</div></div>{account.data && !account.data.hasPassword ? <SetPasswordCard onSuccess={() => client.setQueryData(['auth', 'me'], (current: typeof account.data) => current ? { ...current, hasPassword: true } : current)}/> : <ChangePasswordCard/>}</div>}
 
         {activeTab === 'orders' && <div><PanelHeading eyebrow="Lịch sử mua hàng" title="Đơn hàng của tôi" description="Theo dõi trạng thái giao hàng, thanh toán và từng cuốn sách trong đơn."/>{orders.isLoading && <div className="mt-6 h-48 animate-pulse bg-subtle rounded-xl"/>}{orders.isError && <div className="mt-6"><Notice tone="error">Không tải được lịch sử đơn hàng.</Notice></div>}{orders.data?.length === 0 && <div className="mt-6 rounded-xl border border-border bg-subtle p-6 text-center"><PackageCheck className="mx-auto text-primary"/><p className="mt-3 font-display text-xl">Bạn chưa có đơn hàng nào.</p><Button asChild variant="outline" className="mt-4"><Link to="/books">Khám phá tủ sách</Link></Button></div>}<div className="mt-6 space-y-4">{orders.data?.map((order) => <OrderCard key={order.id} order={order}/>)}</div></div>}
 
@@ -99,6 +107,35 @@ export function AccountPage() {
 
 function PanelHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
   return <header className="border-b border-border pb-5"><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-primary">{eyebrow}</p><h2 className="mt-2 text-2xl sm:text-3xl">{title}</h2><p className="mt-2 text-sm leading-6 text-muted">{description}</p></header>
+}
+
+function SetPasswordCard({ onSuccess }: { onSuccess: () => void }) {
+  const [visible, setVisible] = useState({ password: false, confirmPassword: false })
+  const [apiError, setApiError] = useState('')
+  const form = useForm<SetPasswordValues>({ resolver: zodResolver(setPasswordFormSchema), defaultValues: { password: '', confirmPassword: '' } })
+  const mutation = useMutation({
+    mutationFn: authApi.setPassword,
+    onSuccess: () => { form.reset({ password: '', confirmPassword: '' }); setApiError(''); onSuccess() },
+    onError: (error) => setApiError(getApiErrorMessage(error, 'Không thể thiết lập mật khẩu. Vui lòng thử lại.')),
+  })
+  const passwordField = (name: keyof SetPasswordValues, label: string) => {
+    const registration = form.register(name)
+    const fieldError = form.formState.errors[name]?.message
+    return <Field key={name} label={label} htmlFor={`setup-${name}`} error={fieldError}>
+      <div className="relative">
+        <Input id={`setup-${name}`} type={visible[name] ? 'text' : 'password'} autoComplete="new-password" aria-invalid={Boolean(fieldError)} className="rounded-full pr-12" {...registration} onChange={(event) => { void registration.onChange(event); setApiError('') }}/>
+        <button type="button" onClick={() => setVisible((state) => ({ ...state, [name]: !state[name] }))} className="absolute right-0.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted transition-colors hover:bg-subtle hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35" aria-label={`${visible[name] ? 'Ẩn' : 'Hiện'} ${label.toLocaleLowerCase('vi')}`} aria-pressed={visible[name]}>{visible[name] ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
+      </div>
+    </Field>
+  }
+  return <article className="rounded-2xl border border-[#d6c7b2] bg-[#faf6ee]/80 p-5 sm:p-6">
+    <PanelHeading eyebrow="BẢO MẬT TÀI KHOẢN" title="Thiết lập mật khẩu đăng nhập" description="Tạo mật khẩu để có thể đăng nhập bằng email bên cạnh Google. Email của bạn cần được xác minh trước."/>
+    <form onSubmit={form.handleSubmit(({ password }) => { setApiError(''); mutation.mutate(password) })} className="mt-6 grid gap-5 md:grid-cols-2" noValidate>
+      {passwordField('password', 'Mật khẩu mới')}
+      {passwordField('confirmPassword', 'Xác nhận mật khẩu')}
+      <div className="md:col-span-2">{apiError && <p className="mb-3 text-sm font-medium text-red-700" role="alert">{apiError}</p>}<Button type="submit" disabled={mutation.isPending} className="rounded-full">{mutation.isPending ? 'Đang thiết lập...' : 'Thiết lập mật khẩu'}{!mutation.isPending && <Check size={15}/>}</Button></div>
+    </form>
+  </article>
 }
 
 function ChangePasswordCard() {

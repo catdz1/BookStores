@@ -92,7 +92,7 @@ export const adminController = {
     res.json({ success: true, data: { settings: await saveAdminSettings(settings) } })
   }) satisfies RequestHandler,
   testEmail: (async (req, res) => { const input = testEmailSchema.parse(req.body); await sendTestEmail(input.toEmail); res.json({ success: true, data: { sent: true } }) }) satisfies RequestHandler,
-  changePassword: (async (req, res) => { const input = changePasswordSchema.parse(req.body); await changeAdminPassword(req.user!.id, input.currentPassword, input.newPassword, req.user!.sessionId); res.json({ success: true, data: { changed: true } }) }) satisfies RequestHandler,
+  changePassword: (async (req, res) => { const input = changePasswordSchema.parse(req.body); await changeAdminPassword(req.user!.id, input.currentPassword, input.newPassword); res.json({ success: true, data: { changed: true } }) }) satisfies RequestHandler,
 }
 
 const zStock = z.object({ stock: z.number().int().min(0).max(1_000_000) })

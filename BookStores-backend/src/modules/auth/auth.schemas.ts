@@ -23,6 +23,9 @@ const loginIdentifierSchema = z.string().trim().min(1).max(254).refine((value) =
 
 export const loginSchema = z.object({ email: loginIdentifierSchema, password: z.string().min(1).max(128) }).transform(({ email, password }) => ({ identifier: email, password }))
 export const googleSchema = z.object({ credential: z.string().min(20).max(8192) })
+export const googleClaimSchema = z.object({ claimToken: z.string().min(40).max(2048) })
+export const verifyEmailSchema = z.object({ token: z.string().min(40).max(256) })
+export const setPasswordSchema = z.object({ password: bcryptSafePassword(12, 'Mật khẩu phải có ít nhất 12 ký tự.') })
 export const resetRequestSchema = z.object({ email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()) })
 export const resetPasswordSchema = z.object({ token: z.string().min(40).max(256), password: bcryptSafePassword(12, 'Mật khẩu phải có ít nhất 12 ký tự.') })
 

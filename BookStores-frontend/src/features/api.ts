@@ -62,6 +62,18 @@ export const authApi = {
     window.sessionStorage.setItem('storefront_tab_session', 'active')
     return user
   },
+  claimGoogle: async (claimToken: string) => {
+    const user = (await apiClient.post<ApiEnvelope<{ user: User; claimed: boolean }>>('/auth/google/claim', { claimToken })).data.data.user
+    window.sessionStorage.setItem('storefront_tab_session', 'active')
+    return user
+  },
+  verifyEmail: async (token: string) => {
+    const response = await apiClient.post('/auth/verify-email', { token })
+    window.sessionStorage.removeItem('storefront_tab_session')
+    window.dispatchEvent(new Event('storefront-auth-expired'))
+    return response
+  },
+  resendVerification: () => apiClient.post('/auth/resend-verification'),
   logout: async () => {
     window.sessionStorage.removeItem('storefront_tab_session')
     window.dispatchEvent(new Event('storefront-auth-expired'))
@@ -75,6 +87,7 @@ export const authApi = {
   },
   forgotPassword: (email: string) => apiClient.post('/auth/password-reset', { email }),
   resetPassword: (token: string, password: string) => apiClient.put('/auth/password-reset', { token, password }),
+  setPassword: async (password: string) => (await apiClient.post<ApiEnvelope<{ user: User }>>('/auth/set-password', { password })).data.data.user,
   changePassword: (input: { currentPassword: string; newPassword: string; confirmPassword: string }) => apiClient.patch('/auth/change-password', input),
 }
 

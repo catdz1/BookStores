@@ -16,7 +16,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
     return
   }
   if (error instanceof HttpError) {
-    res.status(error.statusCode).json({ success: false, code: error.code, message: error.message })
+    res.status(error.statusCode).json({ success: false, code: error.code, message: error.message, ...(error.details ?? {}) })
     return
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {

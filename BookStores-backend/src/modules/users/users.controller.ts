@@ -9,8 +9,8 @@ import { z } from 'zod'
 
 export const usersController = {
   me: (async (req, res) => {
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, fullName: true, phone: true, role: true, addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] } } })
-    res.json({ success: true, data: { user } })
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, fullName: true, phone: true, role: true, emailVerifiedAt: true, passwordHash: true, addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] } } })
+    res.json({ success: true, data: { user: user ? { id: user.id, email: user.email, fullName: user.fullName, phone: user.phone, role: user.role, emailVerifiedAt: user.emailVerifiedAt, hasPassword: Boolean(user.passwordHash), addresses: user.addresses } : null } })
   }) satisfies RequestHandler,
 
   updateProfile: (async (req, res) => {

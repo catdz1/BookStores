@@ -445,14 +445,14 @@ export async function saveAdminSettings(settings: Record<string, unknown>) {
   return getAdminSettings()
 }
 
-export async function changeAdminPassword(userId: string, currentPassword: string, newPassword: string, currentSessionId?: string) {
+export async function changeAdminPassword(userId: string, currentPassword: string, newPassword: string) {
   const user = await prisma.user.findFirst({ where: { id: userId, role: UserRole.ADMIN }, select: { id: true, passwordHash: true } })
   if (!user) throw new HttpError(404, 'Không tìm thấy tài khoản quản trị.', 'ADMIN_NOT_FOUND')
   if (!user.passwordHash || !await bcrypt.compare(currentPassword, user.passwordHash)) throw new HttpError(400, 'Mật khẩu hiện tại không chính xác.', 'INVALID_CURRENT_PASSWORD')
   const now = new Date()
   await prisma.$transaction([
-    prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(newPassword, 12) } }),
-    prisma.authSession.updateMany({ where: { userId, revokedAt: null, ...(currentSessionId ? { id: { not: currentSessionId } } : {}) }, data: { revokedAt: now } }),
+    prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(newPassword, 12), tokenVersion: { increment: 1 } } }),
+    prisma.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
   ])
 }
 

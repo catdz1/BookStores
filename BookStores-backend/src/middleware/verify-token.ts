@@ -5,6 +5,7 @@ import { UserRole } from '../generated/prisma/client.js'
 import { env } from '../config/env.js'
 import { HttpError } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
+import { isTokenVersionCurrent } from '../modules/auth/auth-security.js'
 
 export type ClientApp = 'storefront' | 'admin'
 export function getClientApp(req: Request): ClientApp {
@@ -41,21 +42,23 @@ function hashToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
-function signAccessToken(userId: string, sessionId: string) {
-  return jwt.sign({ sub: userId, sid: sessionId, typ: 'access' }, env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_TTL as SignOptions['expiresIn'] })
+function signAccessToken(userId: string, sessionId: string, tokenVersion: number) {
+  return jwt.sign({ sub: userId, sid: sessionId, typ: 'access', tv: tokenVersion }, env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_TTL as SignOptions['expiresIn'] })
 }
 
-function setAccessCookie(res: Response, cookieName: string, userId: string, sessionId: string) {
-  res.cookie(cookieName, signAccessToken(userId, sessionId), cookieOptions())
+function setAccessCookie(res: Response, cookieName: string, userId: string, sessionId: string, tokenVersion: number) {
+  res.cookie(cookieName, signAccessToken(userId, sessionId, tokenVersion), cookieOptions())
 }
 
 export async function createSession(req: Request, res: Response, userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { tokenVersion: true } })
+  if (!user) throw new HttpError(401, 'Tài khoản không còn hợp lệ.', 'UNAUTHENTICATED')
   const sessionId = randomBytes(24).toString('base64url')
-  const refreshToken = jwt.sign({ sub: userId, sid: sessionId, typ: 'refresh' }, env.JWT_REFRESH_SECRET, { expiresIn: REFRESH_TTL_SECONDS })
+  const refreshToken = jwt.sign({ sub: userId, sid: sessionId, typ: 'refresh', tv: user.tokenVersion }, env.JWT_REFRESH_SECRET, { expiresIn: REFRESH_TTL_SECONDS })
   const expiresAt = new Date(Date.now() + REFRESH_TTL_MS)
   await prisma.authSession.create({ data: { id: sessionId, userId, refreshTokenHash: hashToken(refreshToken), expiresAt } })
   const names = getSessionCookieNames(req)
-  setAccessCookie(res, names.access, userId, sessionId)
+  setAccessCookie(res, names.access, userId, sessionId, user.tokenVersion)
   res.cookie(names.refresh, refreshToken, cookieOptions())
 }
 
@@ -71,15 +74,17 @@ export async function refreshSession(req: Request, res: Response, rawRefreshToke
 
   const session = await prisma.authSession.findUnique({
     where: { id: decoded.sid as string },
-    include: { user: { select: { id: true, isActive: true, role: true } } },
+    include: { user: { select: { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, passwordHash: true, isActive: true, role: true, tokenVersion: true } } },
   })
-  if (!session || session.revokedAt || session.expiresAt <= new Date() || session.userId !== decoded.sub || session.refreshTokenHash !== hashToken(rawRefreshToken) || !session.user.isActive || (getClientApp(req) === 'admin' && session.user.role !== UserRole.ADMIN)) {
+  if (!session || session.revokedAt || session.expiresAt <= new Date() || session.userId !== decoded.sub || session.refreshTokenHash !== hashToken(rawRefreshToken) || !session.user.isActive || !isTokenVersionCurrent(decoded.tv, session.user.tokenVersion) || (getClientApp(req) === 'admin' && session.user.role !== UserRole.ADMIN)) {
     throw new HttpError(401, 'Phiên đăng nhập đã hết hạn hoặc không còn hiệu lực.', 'SESSION_EXPIRED')
   }
 
   await prisma.authSession.update({ where: { id: session.id }, data: { lastUsedAt: new Date() } })
   const names = getSessionCookieNames(req)
-  setAccessCookie(res, names.access, session.userId, session.id)
+  setAccessCookie(res, names.access, session.userId, session.id, session.user.tokenVersion)
+  const { id, email, fullName, phone, emailVerifiedAt, passwordHash, role } = session.user
+  return { id, email, fullName, phone, emailVerifiedAt, passwordHash, role }
 }
 
 export async function revokeSession(rawRefreshToken?: string, rawAccessToken?: string) {
@@ -118,9 +123,9 @@ export const verifyToken: RequestHandler = async (req, _res, next) => {
     if (typeof decoded === 'string' || decoded.typ !== 'access' || !decoded.sub || typeof decoded.sid !== 'string') throw new HttpError(401, 'Phiên đăng nhập không hợp lệ.', 'UNAUTHENTICATED')
     const session = await prisma.authSession.findUnique({
       where: { id: decoded.sid },
-      include: { user: { select: { id: true, email: true, role: true, fullName: true, isActive: true } } },
+      include: { user: { select: { id: true, email: true, role: true, fullName: true, isActive: true, tokenVersion: true } } },
     })
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.userId !== decoded.sub || !session.user.isActive) throw new HttpError(401, 'Phiên đăng nhập không còn hiệu lực.', 'UNAUTHENTICATED')
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.userId !== decoded.sub || !session.user.isActive || !isTokenVersionCurrent(decoded.tv, session.user.tokenVersion)) throw new HttpError(401, 'Phiên đăng nhập không còn hiệu lực.', 'UNAUTHENTICATED')
     req.user = { id: session.user.id, email: session.user.email, role: session.user.role, fullName: session.user.fullName, sessionId: session.id }
     next()
   } catch (error) {
@@ -134,6 +139,6 @@ export const requireAdmin: RequestHandler = (req, _res, next) => {
   next()
 }
 
-export function publicUser(user: { id: string; email: string; role: UserRole; fullName: string; phone?: string | null }) {
-  return { id: user.id, email: user.email, role: user.role, fullName: user.fullName, phone: user.phone ?? null }
+export function publicUser(user: { id: string; email: string; role: UserRole; fullName: string; phone?: string | null; emailVerifiedAt?: Date | null; passwordHash?: string | null }) {
+  return { id: user.id, email: user.email, role: user.role, fullName: user.fullName, phone: user.phone ?? null, emailVerifiedAt: user.emailVerifiedAt ?? null, hasPassword: Boolean(user.passwordHash) }
 }

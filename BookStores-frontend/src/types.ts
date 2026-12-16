@@ -1,4 +1,4 @@
-export type User = { id: string; email: string; fullName: string; phone: string | null; role: 'CUSTOMER' | 'ADMIN' }
+export type User = { id: string; email: string; fullName: string; phone: string | null; role: 'CUSTOMER' | 'ADMIN'; emailVerifiedAt?: string | null; hasPassword: boolean }
 export type Category = { id: string; name: string; slug: string; summary?: string | null; description?: string | null; showInMenu?: boolean; active?: boolean; _count?: { books: number } }
 export type Book = {
   id: string; title: string; slug: string; author: string; publisher: string | null; isbn: string | null; description: string
