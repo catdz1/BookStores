@@ -112,32 +112,17 @@ export class AhamoveService {
   }
 
   async create(input: { orderId: string; address: ShippingAddress; codAmount: number; quantity: number; subtotalVnd: number }) {
-    if (!this.configured) return { trackingCode: `AHA${Date.now()}${randomUUID().replace(/\D/g, '').slice(0, 6)}`, trackingUrl: null }
-    try {
-      const token = await this.token()
-      const result = await this.request<{ order_id?: string; _id?: string; shared_link?: string; order?: { _id?: string } }>(
-        '/orders',
-        'POST',
-        {
-          order_time: 0,
-          path: this.path(input.address, { orderId: input.orderId, codAmount: input.codAmount, itemValue: input.subtotalVnd }),
-          service_id: 'HAN-BIKE',
-          requests: [],
-          payment_method: 'CASH',
-          items: [{ _id: input.orderId, name: 'Đơn sách', num: input.quantity, price: input.subtotalVnd }],
-        },
-        token,
-      )
-      const trackingCode = result.order_id ?? result._id ?? result.order?._id
-      if (!trackingCode) throw new Error('AhaMove did not return order id')
-      return { trackingCode, trackingUrl: result.shared_link ?? null }
-    } catch (error) {
-      console.error('[AhaMove] Shipment creation failed; using fallback reference.', error)
-      return { trackingCode: `AHA${Date.now()}${randomUUID().replace(/\D/g, '').slice(0, 6)}`, trackingUrl: null }
-    }
-  }
-
-  async detail(orderId: string) { const token = await this.token(); return this.request<{ status?: string }>(`/orders/${encodeURIComponent(orderId)}`, 'GET', undefined, token) }
+    if (!this.configured) throw new Error('AhaMove API credentials are not configured')
+    const token = await this.token()
+    const result = await this.request<{ order_id?: string; _id?: string; shared_link?: string; order?: { _id?: string } }>(
+      '/orders', 'POST',
+      { order_time: 0, path: this.path(input.address, { orderId: input.orderId, codAmount: input.codAmount, itemValue: input.subtotalVnd }), service_id: 'HAN-BIKE', requests: [], payment_method: 'CASH', items: [{ _id: input.orderId, name: 'Đơn sách', num: input.quantity, price: input.subtotalVnd }] },
+      token,
+    )
+    const trackingCode = result.order_id ?? result._id ?? result.order?._id
+    if (!trackingCode) throw new Error('AhaMove did not return order id')
+    return { trackingCode, trackingUrl: result.shared_link ?? null }
+  }  async detail(orderId: string) { const token = await this.token(); return this.request<{ status?: string }>(`/orders/${encodeURIComponent(orderId)}`, 'GET', undefined, token) }
   async cancel(orderId: string) { const token = await this.token(); await this.request(`/orders/${encodeURIComponent(orderId)}`, 'DELETE', undefined, token) }
 }
 

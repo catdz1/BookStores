@@ -38,6 +38,13 @@ enum PaymentMethod {
   VNPAY
 }
 
+enum ShipmentStatus {
+  NOT_CREATED
+  PENDING
+  CREATED
+  FAILED
+}
+
 model User {
   id            String               @id @default(cuid())
   email         String               @unique
@@ -218,6 +225,9 @@ model Order {
   shippingTrackingUrl String?
   carrierName   String?
   trackingCode  String?
+  shipmentStatus ShipmentStatus @default(NOT_CREATED)
+  shipmentError String?
+  latePaymentAt DateTime?
   placedAt      DateTime      @default(now())
   paidAt        DateTime?
   cancelledAt   DateTime?

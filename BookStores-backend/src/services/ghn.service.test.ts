@@ -92,3 +92,15 @@ test('maps GHN transport states to the store order lifecycle', () => {
   assert.equal(mapGhnOrderStatus('cancel'), 'CANCELLED')
   assert.equal(mapGhnOrderStatus('delivery_fail'), null)
 })
+
+
+test("serves address-name fallback metadata when GHN credentials are absent", async () => {
+  const service = new GhnShippingService({ baseUrl: "https://fallback-address.test" }, async () => { throw new Error("must not request") })
+  const provinces = await service.provinces()
+  assert.equal(provinces.source, "fallback")
+  assert.equal(provinces.items.length, 34)
+  assert.ok(provinces.items.some((item) => item.ProvinceName === "Hà Nội"))
+  assert.ok(provinces.items.some((item) => item.ProvinceName === "TP. Hồ Chí Minh"))
+  assert.deepEqual(await service.districts(1), { items: [], source: "fallback" })
+  assert.deepEqual(await service.wards(1), { items: [], source: "fallback" })
+})

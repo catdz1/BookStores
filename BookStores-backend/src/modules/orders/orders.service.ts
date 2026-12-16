@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { OrderStatus, PaymentMethod, PaymentStatus, Prisma } from '../../generated/prisma/client.js'
+import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, ShipmentStatus } from '../../generated/prisma/client.js'
 import { env, hasVnpayConfig } from '../../config/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { prisma } from '../../lib/prisma.js'
@@ -12,6 +12,7 @@ import { reserveOrderInventory, restoreOrderInventory } from './order-inventory.
 import { applyVnpayFailure } from './vnpay-failure.js'
 import { expiredVnpayOrdersWhere, sweepExpiredVnpayOrders, VNPAY_PAYMENT_TTL_MS } from './vnpay-expiry.js'
 import { createShippingForOrder, cancelShippingForOrder } from './ghn-order.service.js'
+import { decideVnpaySettlement } from './vnpay-settlement.js'
 import type { checkoutSchema } from './orders.schemas.js'
 import type { z } from 'zod'
 
@@ -118,7 +119,7 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
   return order
 }
 
-export async function getCheckoutQuote(userId: string, promotionCode?: string | null, address: { shippingProvider?: ShippingProvider; recipient?: string; phone?: string; province?: string; provinceId?: number; district?: string; districtId?: number; ward?: string; wardCode?: string; street?: string } = {}) {
+export async function getCheckoutQuote(userId: string, promotionCode?: string | null, address: { shippingProvider?: ShippingProvider; recipient?: string; phone?: string; province?: string; provinceId?: number | null; district?: string; districtId?: number | null; ward?: string; wardCode?: string | null; street?: string } = {}) {
   const cart = await prisma.cart.findUnique({ where: { userId }, include: { items: { include: { book: true } } } })
   if (!cart || cart.items.length === 0) throw new HttpError(400, 'Giỏ hàng đang trống.', 'CART_EMPTY')
   for (const item of cart.items) {
@@ -225,7 +226,7 @@ export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus,
   if (nextStatus === OrderStatus.SHIPPED) {
     await createShippingForOrder(orderId)
     const shipped = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { email: true } } } })
-    void sendOrderShippingEmail(shipped.user.email, shipped).catch((error) => console.error('Order shipping email failed', error))
+    if (shipped.shipmentStatus === ShipmentStatus.CREATED && shipped.trackingCode && !/^(LLM|AHA)\d/i.test(shipped.trackingCode)) void sendOrderShippingEmail(shipped.user.email, shipped).catch((error) => console.error('Order shipping email failed', error))
     return shipped
   }
   return updated
@@ -266,26 +267,36 @@ export async function expirePendingVnpayOrders(now = new Date()) {
 
 export async function markOrderPaid(orderId: string, reference: string, eventId: string, payload?: Prisma.InputJsonValue) {
   const confirmation = await prisma.$transaction(async (tx) => {
-    const existingEvent = await tx.paymentEvent.findUnique({ where: { providerEventId: eventId }, select: { id: true } })
-    if (existingEvent) return null
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true } })
-    if (!order?.payment) throw new HttpError(404, 'Không tìm thấy giao dịch.', 'PAYMENT_NOT_FOUND')
+    if (!order?.payment) throw new HttpError(404, 'Payment not found.', 'PAYMENT_NOT_FOUND')
+    const decision = decideVnpaySettlement({ orderStatus: order.status, paymentStatus: order.paymentStatus, paymentReference: order.payment.providerRef, incomingReference: reference })
+    if (decision === 'IDEMPOTENT') return null
+    if (decision === 'REJECT') throw new HttpError(409, 'Payment state or reference does not allow settlement.', 'PAYMENT_STATE_CONFLICT')
     const now = new Date()
     await tx.paymentEvent.create({ data: { paymentId: order.payment.id, providerEventId: eventId, payload: payload ?? { reference } } })
-    if (order.paymentStatus === PaymentStatus.PAID) return null
-    await tx.payment.update({ where: { id: order.payment.id }, data: { status: PaymentStatus.PAID, providerRef: reference, paidAt: now, lastWebhookAt: now } })
-    await tx.order.update({ where: { id: order.id }, data: { paymentStatus: PaymentStatus.PAID, paidAt: now, ...(order.status === OrderStatus.PENDING_PAYMENT ? { status: OrderStatus.PLACED } : {}) } })
+    if (decision === 'LATE_PAYMENT_RECONCILIATION') {
+      const latePayment = await tx.order.updateMany({ where: { id: order.id, status: OrderStatus.CANCELLED, paymentStatus: { not: PaymentStatus.PAID } }, data: { paymentStatus: PaymentStatus.PAID, paidAt: now, latePaymentAt: now } })
+      if (latePayment.count !== 1) throw new HttpError(409, 'Order changed during late-payment reconciliation.', 'PAYMENT_STATE_CONFLICT')
+      const paid = await tx.payment.updateMany({ where: { id: order.payment.id, status: { in: [PaymentStatus.UNPAID, PaymentStatus.FAILED] } }, data: { status: PaymentStatus.PAID, providerRef: reference, paidAt: now, lastWebhookAt: now } })
+      if (paid.count !== 1) throw new HttpError(409, 'Payment changed during reconciliation.', 'PAYMENT_STATE_CONFLICT')
+      await tx.orderNote.create({ data: { orderId: order.id, authorName: 'VNPay', content: `Late VNPay payment ${reference} arrived after cancellation. Reconciliation/refund is required.` } })
+      return null
+    }
+    if (order.payment.status !== PaymentStatus.UNPAID) throw new HttpError(409, 'Payment is no longer eligible for settlement.', 'PAYMENT_STATE_CONFLICT')
+    const transitioned = await tx.order.updateMany({ where: { id: order.id, status: { in: [OrderStatus.PENDING_PAYMENT, OrderStatus.PLACED] }, paymentStatus: PaymentStatus.UNPAID }, data: { paymentStatus: PaymentStatus.PAID, paidAt: now, status: OrderStatus.PLACED } })
+    if (transitioned.count !== 1) throw new HttpError(409, 'Order changed during settlement; VNPay may retry the IPN.', 'PAYMENT_STATE_CONFLICT')
+    const paymentUpdated = await tx.payment.updateMany({ where: { id: order.payment.id, status: PaymentStatus.UNPAID }, data: { status: PaymentStatus.PAID, providerRef: reference, paidAt: now, lastWebhookAt: now } })
+    if (paymentUpdated.count !== 1) throw new HttpError(409, 'Payment changed during settlement; VNPay may retry the IPN.', 'PAYMENT_STATE_CONFLICT')
     return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, payment: true, user: { select: { email: true } } } })
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   if (confirmation) {
-      await createShippingForOrder(confirmation.id)
+    await createShippingForOrder(confirmation.id)
     void prisma.systemSetting.findUnique({ where: { key: 'notifications' }, select: { value: true } }).then((emailSettings) => {
       const options = emailSettings?.value && typeof emailSettings.value === 'object' && !Array.isArray(emailSettings.value) ? emailSettings.value as Record<string, unknown> : {}
       if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(confirmation.user.email, confirmation).catch((error) => console.error('VNPay order confirmation email failed', error))
     }).catch((error) => console.error('VNPay order email settings lookup failed', error))
   }
 }
-
 export async function markOrderPaymentFailed(orderId: string, reference: string, eventId: string, payload: Prisma.InputJsonValue, reason: string) {
   try {
     return await prisma.$transaction(async (tx) => {

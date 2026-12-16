@@ -58,18 +58,15 @@ export class LalamoveService {
     return { provider: 'LALAMOVE' as const, providerLabel: 'Lalamove', serviceLabel: 'Giao hỏa tốc nội thành · khoảng 2 giờ', originalFee, shippingFee: isFreeShipping ? 0 : originalFee, isFreeShipping, estimatedDeliveryDate: new Date(Date.now() + 2 * 60 * 60_000).toISOString(), isFallback, weight: Math.max(350, quantity * 350) }
   }
   async create(input: { orderId: string; address: ShippingAddress; codAmount: number }) {
-    if (!this.configured) return { trackingCode: `LLM${Date.now()}${randomUUID().replace(/\D/g, '').slice(0, 6)}`, trackingUrl: null }
-    try {
-      const location = this.coordinates(input.address)
-      const quote = await this.request<{ data?: { quotationId?: string } }>('/quotations', 'POST', { data: { serviceType: 'MOTORCYCLE', language: 'vi_VN', stops: [{ coordinates: HANOI, address: 'Hiệu Sách Văn Chương, Hà Nội' }, { coordinates: location, address: [input.address.street, input.address.ward, input.address.district, input.address.province].filter(Boolean).join(', ') }] } })
-      const quotationId = quote.data?.quotationId
-      if (!quotationId) throw new Error('Lalamove did not return quotationId')
-      const result = await this.request<{ data?: { orderId?: string; shareLink?: string } }>('/orders', 'POST', { data: { quotationId, sender: { name: 'Hiệu Sách Văn Chương', phone: '+84900000000' }, recipients: [{ name: input.address.recipient, phone: phone84(input.address.phone), remarks: input.orderId }] } })
-      if (!result.data?.orderId) throw new Error('Lalamove did not return orderId')
-      return { trackingCode: result.data.orderId, trackingUrl: result.data.shareLink ?? null }
-    } catch (error) { console.error('[Lalamove] Shipment creation failed; using fallback reference.', error); return { trackingCode: `LLM${Date.now()}${randomUUID().replace(/\D/g, '').slice(0, 6)}`, trackingUrl: null } }
-  }
-  async detail(orderId: string) { return this.request<{ data?: { status?: string } }>(`/orders/${encodeURIComponent(orderId)}`, 'GET') }
+    if (!this.configured) throw new Error('Lalamove API credentials are not configured')
+    const location = this.coordinates(input.address)
+    const quote = await this.request<{ data?: { quotationId?: string } }>('/quotations', 'POST', { data: { serviceType: 'MOTORCYCLE', language: 'vi_VN', stops: [{ coordinates: HANOI, address: 'Hiệu Sách Văn Chương, Hà Nội' }, { coordinates: location, address: [input.address.street, input.address.ward, input.address.district, input.address.province].filter(Boolean).join(', ') }] } })
+    const quotationId = quote.data?.quotationId
+    if (!quotationId) throw new Error('Lalamove did not return quotationId')
+    const result = await this.request<{ data?: { orderId?: string; shareLink?: string } }>('/orders', 'POST', { data: { quotationId, sender: { name: 'Hiệu Sách Văn Chương', phone: '+84900000000' }, recipients: [{ name: input.address.recipient, phone: phone84(input.address.phone), remarks: input.orderId }] } })
+    if (!result.data?.orderId) throw new Error('Lalamove did not return orderId')
+    return { trackingCode: result.data.orderId, trackingUrl: result.data.shareLink ?? null }
+  }  async detail(orderId: string) { return this.request<{ data?: { status?: string } }>(`/orders/${encodeURIComponent(orderId)}`, 'GET') }
   async cancel(orderId: string) { await this.request(`/orders/${encodeURIComponent(orderId)}`, 'DELETE') }
 }
 export const lalamoveService = new LalamoveService()

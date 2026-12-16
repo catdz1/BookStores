@@ -6,7 +6,7 @@ import { ghnShippingService, mapGhnOrderStatus } from './ghn.service.js'
 import { lalamoveService, mapLalamoveStatus, type ShippingAddress } from './lalamove.service.js'
 
 export type ShippingProvider = 'GHN' | 'LALAMOVE' | 'AHAMOVE'
-export type GhnAddress = { provinceId?: number; districtId?: number; wardCode?: string; province?: string; district?: string; ward?: string; recipient?: string; phone?: string; street?: string }
+export type GhnAddress = { provinceId?: number | null; districtId?: number | null; wardCode?: string | null; province?: string; district?: string; ward?: string; recipient?: string; phone?: string; street?: string }
 export type ShippingQuote = { provider: ShippingProvider; providerLabel: string; serviceLabel: string; originalFee: number; shippingFee: number; isFreeShipping: boolean; estimatedDeliveryDate: string | null; isFallback: boolean; weight: number }
 export type ShippingOrderRecord = {
   id: string; shippingProvider: string; trackingCode: string | null; recipient: string; phone: string; province: string; district: string; ward: string; street: string
@@ -16,7 +16,7 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 // GHN's official province ID for Hanoi is 201. Using both the selected
 // province ID and its display name avoids excluding the express options when
 // a saved address has a missing or localized name.
-const inHanoi = (province: string, provinceId?: number) => provinceId === 201 || normalize(province).includes('ha noi')
+const inHanoi = (province: string, provinceId?: number | null) => provinceId === 201 || normalize(province).includes('ha noi')
 const shippingAddress = (order: ShippingOrderRecord): ShippingAddress => ({ recipient: order.recipient, phone: order.phone, province: order.province, district: order.district, ward: order.ward, street: order.street })
 
 async function pricingSettings() {
@@ -69,7 +69,8 @@ export class ShippingService {
     if (order.shippingProvider === 'GHN') {
       const address = shippingAddress(order)
       const trackingCode = await ghnShippingService.createShipment({ orderId: order.id, toName: address.recipient, phone: address.phone, address: [address.street, address.ward, address.district, address.province].filter(Boolean).join(', '), districtId: order.districtId ?? undefined, wardCode: order.wardCode ?? undefined, codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0, content: order.items.map((item) => `${item.titleSnapshot} x${item.quantity}`).join(', '), quantity: order.items.reduce((n, item) => n + item.quantity, 0), orderValue: order.totalVnd })
-      return trackingCode ? { trackingCode, trackingUrl: null } : null
+      if (!trackingCode) throw new Error('GHN did not return a real tracking code')
+      return { trackingCode, trackingUrl: null }
     }
     if (order.shippingProvider === 'LALAMOVE') return lalamoveService.create({ orderId: order.id, address: shippingAddress(order), codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0 })
     if (order.shippingProvider === 'AHAMOVE') return ahamoveService.create({ orderId: order.id, address: shippingAddress(order), codAmount: order.paymentMethod === 'COD' ? order.totalVnd : 0, quantity: order.items.reduce((n, item) => n + item.quantity, 0), subtotalVnd: order.subtotalVnd })

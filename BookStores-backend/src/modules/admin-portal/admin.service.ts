@@ -319,6 +319,16 @@ export async function createAdminOrder(input: {
   return order
 }
 
+export async function retryOrderShipment(orderId: string) {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, shipmentStatus: true, status: true } })
+  if (!order) throw new HttpError(404, 'Order not found.', 'ORDER_NOT_FOUND')
+  if (order.shipmentStatus !== 'FAILED') throw new HttpError(409, 'Only failed shipments can be retried.', 'SHIPMENT_NOT_FAILED')
+  await createShippingForOrder(orderId)
+  const refreshed = await prisma.order.findUnique({ where: { id: orderId }, include: { user: { select: { email: true } } } })
+  if (refreshed?.status === OrderStatus.SHIPPED && refreshed.shipmentStatus === 'CREATED' && refreshed.trackingCode) void sendOrderShippingEmail(refreshed.user.email, refreshed).catch((error) => console.error('Order shipping email failed after shipment retry', error))
+  return { order: await getAdminOrder(orderId) }
+}
+
 export async function syncShippingOrderStatus(orderId: string) {
   const current = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { email: true } } } })
   if (!current) throw new HttpError(404, 'Order not found.', 'ORDER_NOT_FOUND')

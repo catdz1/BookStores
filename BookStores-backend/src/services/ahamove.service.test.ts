@@ -54,10 +54,16 @@ test('AhaMove creates, reads, cancels and maps an order status', async () => {
   assert.equal(mapAhamoveStatus('CANCELLED'), 'CANCELLED')
 })
 
-test('AhaMove falls back safely when credentials are absent or sandbox times out', async () => {
+test('AhaMove quotes fall back safely but never invents a shipment reference without credentials or after timeout', async () => {
   const service = new AhamoveService({ baseUrl: 'https://sandbox.example/v3' }, async () => { throw new Error('must not call') })
   assert.equal((await service.quote(address, 1, 90_000, 500_000)).isFallback, true)
-  assert.match((await service.create({ orderId: 'order-1', address, codAmount: 0, quantity: 1, subtotalVnd: 90_000 })).trackingCode, /^AHA\d+/)
+  await assert.rejects(service.create({ orderId: 'order-1', address, codAmount: 0, quantity: 1, subtotalVnd: 90_000 }), /credentials are not configured/)
   const timedOut = new AhamoveService({ baseUrl: 'https://sandbox.example/v3', apiKey: 'key', shopMobile: '0900000000' }, async () => { throw new Error('timeout') })
   assert.equal((await timedOut.quote(address, 1, 90_000, 500_000)).isFallback, true)
+  await assert.rejects(timedOut.create({ orderId: 'order-1', address, codAmount: 0, quantity: 1, subtotalVnd: 90_000 }), /timeout/)
+})
+
+test("AhaMove HTTP 500 errors reject shipment creation without returning a fake code", async () => {
+  const service = new AhamoveService({ baseUrl: "https://sandbox.example/v3", apiKey: "key", shopMobile: "0900000000" }, async () => response({ message: "provider failure" }, 500))
+  await assert.rejects(service.create({ orderId: "order-1", address, codAmount: 0, quantity: 1, subtotalVnd: 90_000 }), /provider failure/)
 })

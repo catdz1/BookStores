@@ -32,14 +32,20 @@ test('Lalamove obtains a fresh quotation before creating an order and stores ret
   assert.ok(calls[1]?.body?.includes('quote-1'))
 })
 
-test('Lalamove maps provider statuses and falls back safely without credentials', async () => {
+test('Lalamove maps provider statuses and never invents a shipment reference without credentials or after timeout', async () => {
   assert.equal(mapLalamoveStatus('ASSIGNING_DRIVER'), 'PROCESSING')
   assert.equal(mapLalamoveStatus('PICKED_UP'), 'SHIPPED')
   assert.equal(mapLalamoveStatus('COMPLETED'), 'DELIVERED')
   assert.equal(mapLalamoveStatus('CANCELED'), 'CANCELLED')
   const service = new LalamoveService({ baseUrl: 'https://sandbox.example/v3', market: 'VN' }, async () => { throw new Error('must not call') })
   assert.equal((await service.quote(address, 2, 100_000, 500_000)).isFallback, true)
-  assert.match((await service.create({ orderId: 'order-1', address, codAmount: 0 })).trackingCode, /^LLM\d+/)
+  await assert.rejects(service.create({ orderId: 'order-1', address, codAmount: 0 }), /credentials are not configured/)
   const timedOut = new LalamoveService({ baseUrl: 'https://sandbox.example/v3', apiKey: 'key', apiSecret: 'secret', market: 'VN' }, async () => { throw new Error('timeout') })
   assert.equal((await timedOut.quote(address, 1, 100_000, 500_000)).isFallback, true)
+  await assert.rejects(timedOut.create({ orderId: 'order-1', address, codAmount: 0 }), /timeout/)
+})
+
+test("Lalamove HTTP 500 errors reject shipment creation without returning a fake code", async () => {
+  const service = new LalamoveService({ baseUrl: "https://sandbox.example/v3", apiKey: "key", apiSecret: "secret", market: "VN" }, async () => response({ message: "provider failure" }, 500))
+  await assert.rejects(service.create({ orderId: "order-1", address, codAmount: 0 }), /provider failure/)
 })
