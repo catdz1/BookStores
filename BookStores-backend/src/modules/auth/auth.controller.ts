@@ -59,9 +59,16 @@ export const authController = {
       }
       throw error
     }
-    await sendEmailVerificationEmail(user.email, user.fullName, rawToken)
+    let verificationEmailSent = false
+    let verificationEmailError: string | undefined
+    try {
+      verificationEmailSent = (await sendEmailVerificationEmail(user.email, user.fullName, rawToken)).sent
+    } catch (error) {
+      verificationEmailError = error instanceof HttpError ? error.code : 'VERIFICATION_EMAIL_FAILED'
+      console.error('Account created but verification email was not delivered', error)
+    }
     await createSession(req, res, user.id)
-    res.status(201).json({ success: true, data: { user: publicUser(user), verificationRequired: true } })
+    res.status(201).json({ success: true, data: { user: publicUser(user), verificationRequired: true, verificationEmailSent, ...(verificationEmailError ? { verificationEmailError } : {}) } })
   }) satisfies RequestHandler,
 
   login: (async (req, res) => {
@@ -204,8 +211,8 @@ export const authController = {
       await tx.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } })
       await tx.emailVerificationToken.create({ data: { userId: user.id, tokenHash: hashToken(rawToken), expiresAt: new Date(now.getTime() + EMAIL_TOKEN_TTL_MS) } })
     })
-    await sendEmailVerificationEmail(user.email, user.fullName, rawToken)
-    res.json({ success: true, data: { sent: true } })
+    const delivery = await sendEmailVerificationEmail(user.email, user.fullName, rawToken)
+    res.json({ success: true, data: { sent: delivery.sent } })
   }) satisfies RequestHandler,
 
   requestPasswordReset: (async (req, res) => {

@@ -203,6 +203,7 @@ model Order {
   id            String        @id @default(cuid())
   orderNumber   String        @unique
   userId        String
+  idempotencyKey String?
   promotionId   String?
   status        OrderStatus   @default(PLACED)
   paymentStatus PaymentStatus @default(UNPAID)
@@ -242,6 +243,7 @@ model Order {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+  @@unique([userId, idempotencyKey])
 }
 
 model SystemSetting {

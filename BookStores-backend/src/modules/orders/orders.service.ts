@@ -13,6 +13,7 @@ import { applyVnpayFailure } from './vnpay-failure.js'
 import { expiredVnpayOrdersWhere, sweepExpiredVnpayOrders, VNPAY_PAYMENT_TTL_MS } from './vnpay-expiry.js'
 import { createShippingForOrder, cancelShippingForOrder } from './ghn-order.service.js'
 import { decideVnpaySettlement } from './vnpay-settlement.js'
+import { runIdempotentCreate } from './idempotent-create.js'
 import type { checkoutSchema } from './orders.schemas.js'
 import type { z } from 'zod'
 
@@ -27,7 +28,11 @@ async function releasePromotionUsage(tx: Prisma.TransactionClient, promotionId: 
   await tx.promotion.updateMany({ where: { id: promotionId, usageCount: { gt: 0 } }, data: { usageCount: { decrement: 1 } } })
 }
 
-export async function createOrder(userId: string, input: CheckoutInput, ipAddress = '127.0.0.1') {
+export async function createOrder(userId: string, input: CheckoutInput, ipAddress = '127.0.0.1', idempotencyKey?: string) {
+  if (idempotencyKey) {
+    const existing = await prisma.order.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
+    if (existing) return { order: existing, replayed: true }
+  }
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
   if (input.paymentMethod === PaymentMethod.COD && paymentOptions.codEnabled === false) throw new HttpError(409, 'Phương thức COD đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
@@ -36,6 +41,23 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
   if (input.paymentMethod === PaymentMethod.VNPAY && !hasVnpayConfig()) throw new HttpError(503, 'Thanh toán VNPay chưa được cấu hình.', 'VNPAY_NOT_CONFIGURED')
   const expiresAt = new Date(Date.now() + 15 * 60_000)
   let order: Prisma.OrderGetPayload<{ include: { items: true; payment: true; user: { select: { id: true; email: true; fullName: true } } } }>
+
+  // Quote carrier fees before entering the serializable transaction. Re-check
+  // the cart totals in the transaction to reject a stale quote safely.
+  const quoteCart = await prisma.cart.findUnique({ where: { userId }, include: { items: { include: { book: true } } } })
+  if (!quoteCart || quoteCart.items.length === 0) throw new HttpError(400, 'Giỏ hàng đang trống.', 'CART_EMPTY')
+  const quoteItems = quoteCart.items.filter((item) => item.book.active && item.book.status === 'ACTIVE')
+  if (quoteItems.length !== quoteCart.items.length) throw new HttpError(409, 'Một số sách trong giỏ không còn được bán.', 'CART_BOOK_UNAVAILABLE')
+  const quoteSubtotalVnd = quoteItems.reduce((sum, item) => sum + item.quantity * effectiveBookPrice(item.book), 0)
+  let quoteDiscountVnd = 0
+  if (input.promotionCode) {
+    const promotion = await prisma.promotion.findUnique({ where: { code: input.promotionCode.toUpperCase().replace(/\s+/g, '') } })
+    if (!promotion) throw new HttpError(400, 'Mã ưu đãi không hợp lệ.', 'PROMOTION_NOT_FOUND')
+    quoteDiscountVnd = calculateDiscount(promotion, quoteSubtotalVnd)
+  }
+  const quoteQuantity = quoteItems.reduce((total, item) => total + item.quantity, 0)
+  const shipping = await getShippingQuote({ provider: input.shippingProvider, recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street, subtotalVnd: quoteSubtotalVnd - quoteDiscountVnd, quantity: quoteQuantity })
+  let replayed = false
 
   try {
     order = await prisma.$transaction(async (tx) => {
@@ -66,7 +88,10 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
         }
       }
 
-      const shipping = await getShippingQuote({ provider: input.shippingProvider, recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street, subtotalVnd: subtotalVnd - discountVnd, quantity: activeItems.reduce((total, item) => total + item.quantity, 0) })
+      const transactionQuantity = activeItems.reduce((total, item) => total + item.quantity, 0)
+      if (subtotalVnd - discountVnd !== quoteSubtotalVnd - quoteDiscountVnd || transactionQuantity !== quoteQuantity) {
+        throw new HttpError(409, 'Giỏ hàng vừa thay đổi trong lúc tính phí giao hàng. Vui lòng kiểm tra lại báo giá và thử lại.', 'CART_CHANGED_DURING_CHECKOUT')
+      }
       const shippingVnd = shipping.shippingFee
       const totalVnd = subtotalVnd - discountVnd + shippingVnd
       if (totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng vượt giới hạn lưu trữ hợp lệ.', 'INVALID_ORDER_TOTAL')
@@ -75,7 +100,7 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       const generatedOrderNumber = orderNumber()
       const created = await tx.order.create({
         data: {
-          orderNumber: generatedOrderNumber, userId, promotionId, status: paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
+          orderNumber: generatedOrderNumber, userId, ...(idempotencyKey ? { idempotencyKey } : {}), promotionId, status: paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
           paymentMethod, subtotalVnd, discountVnd, shippingVnd, totalVnd,
           shippingProvider: input.shippingProvider, carrierName: input.shippingProvider, trackingCode: null, shippingTrackingUrl: null,
           inventoryReservedAt: new Date(),
@@ -90,11 +115,17 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       return created
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 })
   } catch (error) {
-    if (error instanceof HttpError) throw error
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Đơn hàng đang được xử lý đồng thời. Vui lòng kiểm tra giỏ hàng và thử lại.', 'CHECKOUT_CONFLICT')
-    throw error
+    if (idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const result = await runIdempotentCreate(idempotencyKey, async () => prisma.order.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } }), async () => { throw error })
+      order = result.value
+      replayed = result.replayed
+    } else {
+      if (error instanceof HttpError) throw error
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Đơn hàng đang được xử lý đồng thời. Vui lòng kiểm tra giỏ hàng và thử lại.', 'CHECKOUT_CONFLICT')
+      throw error
+    }
   }
-
+  if (replayed) return { order, replayed }
   if (order.paymentMethod === PaymentMethod.VNPAY) {
     try {
       const checkoutUrl = buildVnpayPaymentUrl({ orderNumber: order.payment?.providerOrderCode ?? order.orderNumber, totalVnd: order.totalVnd, ipAddress })
@@ -116,7 +147,7 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       if (options.autoOrderEmail !== false) void sendOrderConfirmationEmail(order.user.email, order).catch((error) => console.error('Order confirmation email failed', error))
     }).catch((error) => console.error('Order email settings lookup failed', error))
   }
-  return order
+  return { order, replayed }
 }
 
 export async function getCheckoutQuote(userId: string, promotionCode?: string | null, address: { shippingProvider?: ShippingProvider; recipient?: string; phone?: string; province?: string; provinceId?: number | null; district?: string; districtId?: number | null; ward?: string; wardCode?: string | null; street?: string } = {}) {

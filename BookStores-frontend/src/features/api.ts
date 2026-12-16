@@ -53,9 +53,9 @@ export const authApi = {
     return user
   },
   register: async (input: { fullName: string; email: string; password: string }) => {
-    const user = (await apiClient.post<ApiEnvelope<{ user: User }>>('/auth/register', input)).data.data.user
+    const result = (await apiClient.post<ApiEnvelope<{ user: User; verificationRequired: boolean; verificationEmailSent: boolean; verificationEmailError?: string }>>('/auth/register', input)).data.data
     window.sessionStorage.setItem('storefront_tab_session', 'active')
-    return user
+    return result
   },
   google: async (credential: string) => {
     const user = (await apiClient.post<ApiEnvelope<{ user: User }>>('/auth/google', { credential })).data.data.user
@@ -105,7 +105,7 @@ export const wishlistApi = {
 
 export const orderApi = {
   quote: async (input: { promotionCode?: string; shippingProvider?: ShippingProvider; recipient?: string; phone?: string; province?: string; provinceId?: number | null; district?: string; districtId?: number | null; ward?: string; wardCode?: string | null; street?: string }) => (await apiClient.post<ApiEnvelope<{ subtotalVnd:number;discountVnd:number;shippingVnd:number;totalVnd:number;promotion:{id:string;code:string}|null;shippingQuote?: ShippingQuote; shippingOptions: ShippingQuote[] }>>('/orders/quote', input)).data.data,
-  create: async (input: Record<string, unknown>) => (await apiClient.post<ApiEnvelope<{ order: Order }>>('/orders', input)).data.data.order,
+  create: async (input: Record<string, unknown>, idempotencyKey: string) => (await apiClient.post<ApiEnvelope<{ order: Order }>>('/orders', input, { headers: { 'Idempotency-Key': idempotencyKey } })).data.data.order,
   list: async () => (await apiClient.get<ApiEnvelope<{ items: Order[] }>>('/orders')).data.data.items,
   detail: async (id: string) => (await apiClient.get<ApiEnvelope<{ order: Order }>>(`/orders/${id}`)).data.data.order,
   cancel: (id: string) => apiClient.post(`/orders/${id}/cancel`),

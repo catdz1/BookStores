@@ -15,6 +15,11 @@ test('email fallback logs summary and skips SMTP when credentials are missing', 
   assert.deepEqual(logs, [['[Email Fallback]', { to: payload.to, subject: payload.subject }]])
 })
 
+test('production refuses to report a successful verification-email fallback without SMTP credentials', async () => {
+  const send = createEmailSender({ configured: false, production: true, smtp, from: payload.from }, () => assert.fail('SMTP is not configured'))
+  await assert.rejects(send(payload), (error: unknown) => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'EMAIL_NOT_CONFIGURED'))
+})
+
 test('configured SMTP uses Gmail options and sends the expected recipient and subject', async () => {
   let options: SmtpOptions | undefined
   let sent: EmailPayload | undefined

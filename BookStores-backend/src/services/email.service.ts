@@ -8,7 +8,7 @@ type MailTransport = { sendMail: (payload: EmailPayload) => Promise<unknown> }
 type EmailLogger = (label: string, details: { to: string; subject: string }) => void
 
 export function createEmailSender(
-  config: { configured: boolean; smtp: SmtpOptions; from: string },
+  config: { configured: boolean; smtp: SmtpOptions; from: string; production?: boolean },
   createTransport: (options: SmtpOptions) => MailTransport,
   log: EmailLogger = (label, details) => console.info(label, details),
 ) {
@@ -16,6 +16,7 @@ export function createEmailSender(
   return async (payload: Omit<EmailPayload, 'from'> & { from?: string }) => {
     const message: EmailPayload = { ...payload, from: payload.from || config.from }
     if (!config.configured) {
+      if (config.production) throw new HttpError(503, 'Dịch vụ gửi email chưa được cấu hình SMTP.', 'EMAIL_NOT_CONFIGURED')
       log('[Email Fallback]', { to: message.to, subject: message.subject })
       return { sent: false, fallback: true }
     }
@@ -32,6 +33,7 @@ export function createEmailSender(
 
 const sendEmail = createEmailSender({
   configured: hasEmailConfig(),
+  production: env.NODE_ENV === 'production',
   smtp: { host: env.SMTP_HOST, port: env.SMTP_PORT, secure: env.SMTP_PORT === 465, auth: { user: env.SMTP_USER || '', pass: env.SMTP_PASS || '' } },
   from: env.EMAIL_FROM,
 }, (options) => nodemailer.createTransport(options))
@@ -105,6 +107,7 @@ export async function sendEmailVerificationEmail(email: string, fullName: string
     return await sendEmail({ to: email, subject: `${BRAND} · Xác minh địa chỉ email`, html: emailLayout(content) })
   } catch (error) {
     console.error('Email verification delivery failed', error)
+    if (error instanceof HttpError && error.code === 'EMAIL_NOT_CONFIGURED') throw error
     throw new HttpError(502, 'Không gửi được email xác minh. Vui lòng thử gửi lại sau.', 'VERIFICATION_EMAIL_FAILED')
   }
 }
