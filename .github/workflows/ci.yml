@@ -17,6 +17,9 @@ jobs:
         working-directory: BookStores-backend
     env:
       DATABASE_URL: postgresql://bookstores:bookstores_dev@localhost:5432/bookstores?schema=public
+      NODE_ENV: test
+      JWT_ACCESS_SECRET: ci-test-access-secret-key-minimum-32-chars
+      JWT_REFRESH_SECRET: ci-test-refresh-secret-key-minimum-32-chars
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
