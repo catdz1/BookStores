@@ -1,24 +1,27 @@
-function isUniqueConstraintViolation(error: unknown): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')
+import { HttpError } from '../../lib/http-error.js'
+
+export type HasIdempotencyHash = { idempotencyHash: string | null }
+
+export function assertIdempotencyPayload<T extends HasIdempotencyHash>(order: T, expectedHash: string) {
+  if (order.idempotencyHash !== expectedHash) {
+    throw new HttpError(409, 'Khóa Idempotency-Key này đã được dùng với nội dung đơn hàng khác.', 'IDEMPOTENCY_PAYLOAD_MISMATCH')
+  }
 }
 
-export async function runIdempotentCreate<T>(
-  idempotencyKey: string | undefined,
+export async function findIdempotentReplay<T extends HasIdempotencyHash>(
   findExisting: () => Promise<T | null>,
-  create: () => Promise<T>,
-): Promise<{ value: T; replayed: boolean }> {
-  if (idempotencyKey) {
+  expectedHash: string,
+  retries = 0,
+  delayMs = 100,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<T | null> {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (attempt > 0) await wait(delayMs)
     const existing = await findExisting()
-    if (existing) return { value: existing, replayed: true }
-  }
-
-  try {
-    return { value: await create(), replayed: false }
-  } catch (error) {
-    if (idempotencyKey && isUniqueConstraintViolation(error)) {
-      const existing = await findExisting()
-      if (existing) return { value: existing, replayed: true }
+    if (existing) {
+      assertIdempotencyPayload(existing, expectedHash)
+      return existing
     }
-    throw error
   }
+  return null
 }

@@ -4,6 +4,8 @@ import express from 'express'
 import helmet from 'helmet'
 import { env } from './config/env.js'
 import { createCorsOptions } from './lib/cors-options.js'
+import { checkDatabaseHealth } from './lib/database-health.js'
+import { prisma } from './lib/prisma.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { verifyRequestOrigin } from './middleware/csrf-origin.js'
 import { apiRateLimiter } from './middleware/rate-limit.middleware.js'
@@ -36,8 +38,9 @@ app.use(cookieParser())
 app.use(apiRateLimiter)
 app.use('/api/v1', verifyRequestOrigin)
 
-app.get('/api/v1/health', (_req, res) => {
-  res.json({ success: true, data: { status: 'ok', service: 'bookstores-api', time: new Date().toISOString() } })
+app.get('/api/v1/health', async (_req, res) => {
+  const database = await checkDatabaseHealth(() => prisma.$queryRaw`SELECT 1`)
+  res.status(database.database === 'up' ? 200 : 503).json({ success: database.database === 'up', data: { ...database, service: 'bookstores-api', time: new Date().toISOString() } })
 })
 
 app.use('/api/v1/auth', authRoutes)

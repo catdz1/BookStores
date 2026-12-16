@@ -12,6 +12,20 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bookstores
+          POSTGRES_USER: bookstores
+          POSTGRES_PASSWORD: bookstores_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bookstores -d bookstores"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: BookStores-backend
@@ -29,8 +43,10 @@ jobs:
           cache-dependency-path: BookStores-backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - run: npx prisma migrate deploy
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:integration
       - run: npm run build
 
   storefront:

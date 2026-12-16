@@ -37,7 +37,10 @@ const optionalVnPhone = z.string().trim().max(24).transform(normalizeVietnameseP
 export const customerCreateSchema = z.object({ fullName: z.string().trim().min(2).max(120), email: z.string().trim().email().max(254), phone: optionalVnPhone.optional().nullable(), password: bcryptPassword })
 export const customerUpdateSchema = z.object({ fullName: z.string().trim().min(2).max(120), phone: optionalVnPhone.optional().nullable() })
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(64).refine((value) => Buffer.byteLength(value, 'utf8') <= 72), newPassword: bcryptPassword })
-export const statusInputSchema = z.object({ status: z.nativeEnum(OrderStatus), reason: z.string().trim().max(1000).optional() })
+export const statusInputSchema = z.object({ status: z.nativeEnum(OrderStatus), reason: z.string().trim().max(1000).optional(), manualTrackingCode: z.string().trim().min(3).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).optional() })
+export const retryShipmentSchema = z.object({ districtId: z.number().int().positive().optional(), wardCode: z.string().trim().min(1).max(20).optional(), district: z.string().trim().min(1).max(120).optional(), ward: z.string().trim().min(1).max(120).optional() }).superRefine((input, ctx) => {
+  if ((input.districtId === undefined) !== (input.wardCode === undefined)) ctx.addIssue({ code: 'custom', path: ['districtId'], message: 'Cần cung cấp đồng thời mã quận và mã phường GHN.' })
+})
 export const activeInputSchema = z.object({ isActive: z.boolean() })
 export const orderNoteSchema = z.object({ content: z.string().trim().min(1).max(5000) })
 export const testEmailSchema = z.object({ toEmail: z.string().trim().email().max(254) })

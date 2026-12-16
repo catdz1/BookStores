@@ -204,6 +204,7 @@ model Order {
   orderNumber   String        @unique
   userId        String
   idempotencyKey String?
+  idempotencyHash String?
   promotionId   String?
   status        OrderStatus   @default(PLACED)
   paymentStatus PaymentStatus @default(UNPAID)
@@ -227,6 +228,7 @@ model Order {
   carrierName   String?
   trackingCode  String?
   shipmentStatus ShipmentStatus @default(NOT_CREATED)
+  shipmentAttemptedAt DateTime?
   shipmentError String?
   latePaymentAt DateTime?
   placedAt      DateTime      @default(now())
@@ -243,6 +245,7 @@ model Order {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+  @@index([shipmentStatus, shipmentAttemptedAt])
   @@unique([userId, idempotencyKey])
 }
 

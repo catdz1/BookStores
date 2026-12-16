@@ -1,23 +1,30 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runIdempotentCreate } from './idempotent-create.js'
+import { HttpError } from '../../lib/http-error.js'
+import { findIdempotentReplay } from './idempotent-create.js'
 
-test('retrying one idempotency key after a create commit returns the same record', async () => {
-  const records = new Map<string, { id: string }>()
-  let creates = 0
-  const submit = () => runIdempotentCreate('same-checkout-key', async () => records.get('same-checkout-key') ?? null, async () => {
-    creates += 1
-    if (records.has('same-checkout-key')) throw Object.assign(new Error('duplicate key'), { code: 'P2002' })
-    const record = { id: 'order-1' }
-    records.set('same-checkout-key', record)
-    return record
-  })
-  const [first, retry] = await Promise.all([submit(), submit()])
-  assert.equal(first.value.id, retry.value.id)
-  assert.equal([first.replayed, retry.replayed].filter(Boolean).length, 1)
-  assert.equal(creates, 2)
+test('idempotency mismatch is rejected with a conflict', async () => {
+  await assert.rejects(
+    findIdempotentReplay(async () => ({ id: 'order-1', idempotencyHash: 'hash-old' }), 'hash-new'),
+    (error) => error instanceof HttpError && error.statusCode === 409 && error.code === 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+  )
 })
 
-test('unique errors unrelated to an existing idempotency record are rethrown', async () => {
-  await assert.rejects(runIdempotentCreate('missing-record', async () => null, async () => { throw Object.assign(new Error('other unique constraint'), { code: 'P2002' }) }), /other unique constraint/)
+test('a concurrent unique conflict retries reads up to three times before returning the committed order', async () => {
+  let reads = 0
+  let waits = 0
+  const result = await findIdempotentReplay(async () => {
+    reads += 1
+    return reads < 4 ? null : { id: 'order-1', idempotencyHash: 'hash-1' }
+  }, 'hash-1', 3, 100, async (ms) => { assert.equal(ms, 100); waits += 1 })
+  assert.equal(result?.id, 'order-1')
+  assert.equal(reads, 4)
+  assert.equal(waits, 3)
+})
+
+test('missing idempotency order stops after the configured retries', async () => {
+  let reads = 0
+  const result = await findIdempotentReplay(async () => { reads += 1; return null }, 'hash-1', 3, 100, async () => {})
+  assert.equal(result, null)
+  assert.equal(reads, 4)
 })

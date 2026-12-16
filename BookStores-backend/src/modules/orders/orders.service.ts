@@ -13,7 +13,9 @@ import { applyVnpayFailure } from './vnpay-failure.js'
 import { expiredVnpayOrdersWhere, sweepExpiredVnpayOrders, VNPAY_PAYMENT_TTL_MS } from './vnpay-expiry.js'
 import { createShippingForOrder, cancelShippingForOrder } from './ghn-order.service.js'
 import { decideVnpaySettlement } from './vnpay-settlement.js'
-import { runIdempotentCreate } from './idempotent-create.js'
+import { findIdempotentReplay } from './idempotent-create.js'
+import { hashCheckoutPayload } from './idempotency-hash.js'
+import { assertShipmentReadyForHandoff } from './shipment-status-policy.js'
 import type { checkoutSchema } from './orders.schemas.js'
 import type { z } from 'zod'
 
@@ -29,9 +31,17 @@ async function releasePromotionUsage(tx: Prisma.TransactionClient, promotionId: 
 }
 
 export async function createOrder(userId: string, input: CheckoutInput, ipAddress = '127.0.0.1', idempotencyKey?: string) {
-  if (idempotencyKey) {
-    const existing = await prisma.order.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } })
-    if (existing) return { order: existing, replayed: true }
+  const quoteCart = await prisma.cart.findUnique({ where: { userId }, include: { items: { include: { book: true } } } })
+  const findExisting = () => idempotencyKey ? prisma.order.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } }) : Promise.resolve(null)
+  const existing = await findExisting()
+  const hashItems = quoteCart?.items.length
+    ? quoteCart.items.map((item) => ({ bookId: item.bookId, quantity: item.quantity }))
+    : existing?.items.map((item) => ({ bookId: item.bookId ?? '', quantity: item.quantity })) ?? []
+  const checkoutPayloadHash = hashCheckoutPayload(input, hashItems)
+  const idempotencyHash = idempotencyKey ? checkoutPayloadHash : undefined
+  if (existing && idempotencyHash) {
+    const replay = await findIdempotentReplay(async () => existing, idempotencyHash)
+    return { order: replay!, replayed: true }
   }
   const paymentSettings = await prisma.systemSetting.findUnique({ where: { key: 'payment' }, select: { value: true } })
   const paymentOptions = paymentSettings?.value && typeof paymentSettings.value === 'object' && !Array.isArray(paymentSettings.value) ? paymentSettings.value as Record<string, unknown> : {}
@@ -44,7 +54,6 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
 
   // Quote carrier fees before entering the serializable transaction. Re-check
   // the cart totals in the transaction to reject a stale quote safely.
-  const quoteCart = await prisma.cart.findUnique({ where: { userId }, include: { items: { include: { book: true } } } })
   if (!quoteCart || quoteCart.items.length === 0) throw new HttpError(400, 'Giỏ hàng đang trống.', 'CART_EMPTY')
   const quoteItems = quoteCart.items.filter((item) => item.book.active && item.book.status === 'ACTIVE')
   if (quoteItems.length !== quoteCart.items.length) throw new HttpError(409, 'Một số sách trong giỏ không còn được bán.', 'CART_BOOK_UNAVAILABLE')
@@ -89,7 +98,8 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       }
 
       const transactionQuantity = activeItems.reduce((total, item) => total + item.quantity, 0)
-      if (subtotalVnd - discountVnd !== quoteSubtotalVnd - quoteDiscountVnd || transactionQuantity !== quoteQuantity) {
+      const transactionPayloadHash = hashCheckoutPayload(input, activeItems.map((item) => ({ bookId: item.bookId, quantity: item.quantity })))
+      if (subtotalVnd - discountVnd !== quoteSubtotalVnd - quoteDiscountVnd || transactionQuantity !== quoteQuantity || transactionPayloadHash !== checkoutPayloadHash) {
         throw new HttpError(409, 'Giỏ hàng vừa thay đổi trong lúc tính phí giao hàng. Vui lòng kiểm tra lại báo giá và thử lại.', 'CART_CHANGED_DURING_CHECKOUT')
       }
       const shippingVnd = shipping.shippingFee
@@ -100,7 +110,7 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       const generatedOrderNumber = orderNumber()
       const created = await tx.order.create({
         data: {
-          orderNumber: generatedOrderNumber, userId, ...(idempotencyKey ? { idempotencyKey } : {}), promotionId, status: paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
+          orderNumber: generatedOrderNumber, userId, ...(idempotencyKey ? { idempotencyKey, idempotencyHash } : {}), promotionId, status: paymentMethod === PaymentMethod.VNPAY ? OrderStatus.PENDING_PAYMENT : OrderStatus.PLACED,
           paymentMethod, subtotalVnd, discountVnd, shippingVnd, totalVnd,
           shippingProvider: input.shippingProvider, carrierName: input.shippingProvider, trackingCode: null, shippingTrackingUrl: null,
           inventoryReservedAt: new Date(),
@@ -115,10 +125,16 @@ export async function createOrder(userId: string, input: CheckoutInput, ipAddres
       return created
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 })
   } catch (error) {
-    if (idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const result = await runIdempotentCreate(idempotencyKey, async () => prisma.order.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } }, include: { items: true, payment: true, user: { select: { id: true, email: true, fullName: true } } } }), async () => { throw error })
-      order = result.value
-      replayed = result.replayed
+    if (idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+      const existingOrder = await findIdempotentReplay(findExisting, idempotencyHash!, 3, 100)
+      if (existingOrder) {
+        order = existingOrder
+        replayed = true
+      } else if (error.code === 'P2034') {
+        throw new HttpError(409, 'Đơn hàng đang được xử lý đồng thời. Vui lòng kiểm tra giỏ hàng và thử lại.', 'CHECKOUT_CONFLICT')
+      } else {
+        throw error
+      }
     } else {
       if (error instanceof HttpError) throw error
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new HttpError(409, 'Đơn hàng đang được xử lý đồng thời. Vui lòng kiểm tra giỏ hàng và thử lại.', 'CHECKOUT_CONFLICT')
@@ -227,16 +243,18 @@ export async function listAdminOrders(status?: OrderStatus, search?: string) {
   return prisma.order.findMany({ where: { ...(status ? { status } : {}), ...(search ? { OR: [{ orderNumber: { contains: search, mode: 'insensitive' } }, { recipient: { contains: search, mode: 'insensitive' } }, { phone: { contains: search } }] } : {}) }, include: { items: true, payment: true, user: { select: { email: true, fullName: true } } }, orderBy: { createdAt: 'desc' }, take: 200 })
 }
 
-export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus, actorName?: string, reason?: string) {
+export async function updateAdminOrder(orderId: string, nextStatus: OrderStatus, actorName?: string, reason?: string, manualTrackingCode?: string) {
   const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true } })
     if (!existing) throw new HttpError(404, 'Không tìm thấy đơn hàng.', 'ORDER_NOT_FOUND')
     if (!allowedTransitions[existing.status].includes(nextStatus)) throw new HttpError(409, 'Trạng thái đơn hàng không thể chuyển theo bước này.', 'INVALID_ORDER_TRANSITION')
     if (nextStatus === OrderStatus.CANCELLED && existing.paymentStatus === PaymentStatus.PAID) throw new HttpError(409, 'Đơn đã thanh toán cần xử lý hoàn tiền trước khi hủy.', 'REFUND_REQUIRED')
 
+    if (nextStatus === OrderStatus.SHIPPED) assertShipmentReadyForHandoff({ provider: existing.shippingProvider, shipmentStatus: existing.shipmentStatus, trackingCode: existing.trackingCode, manualTrackingCode })
     const deliveredAt = existing.paidAt ?? new Date()
     const cancellationPaymentStatus = existing.paymentMethod === PaymentMethod.VNPAY && existing.paymentStatus !== PaymentStatus.PAID ? PaymentStatus.FAILED : existing.paymentStatus
-    const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date(), paymentStatus: cancellationPaymentStatus } : {}), ...(nextStatus === OrderStatus.SHIPPED && !existing.trackingCode ? { carrierName: 'GHN' } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: deliveredAt } : {}) } })
+    const normalizedManualCode = manualTrackingCode?.trim()
+    const changed = await tx.order.updateMany({ where: { id: orderId, status: existing.status }, data: { status: nextStatus, ...(nextStatus === OrderStatus.CANCELLED ? { cancelledAt: new Date(), paymentStatus: cancellationPaymentStatus } : {}), ...(nextStatus === OrderStatus.SHIPPED && normalizedManualCode ? { carrierName: existing.shippingProvider, trackingCode: normalizedManualCode, shipmentStatus: ShipmentStatus.CREATED, shipmentAttemptedAt: new Date(), shipmentError: null, shippingTrackingUrl: null } : {}), ...(nextStatus === OrderStatus.SHIPPED && !existing.trackingCode && !normalizedManualCode ? { carrierName: 'GHN' } : {}), ...(nextStatus === OrderStatus.DELIVERED && existing.paymentMethod === PaymentMethod.COD ? { paymentStatus: PaymentStatus.PAID, paidAt: deliveredAt } : {}) } })
     if (changed.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'ORDER_STATUS_CONFLICT')
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, payment: true, user: { select: { email: true } } } })
     if (nextStatus === OrderStatus.CANCELLED) {

@@ -245,6 +245,11 @@ export async function createAdminOrder(input: {
   if (input.paymentMethod === PaymentMethod.VNPAY && !vnpayEnabled) throw new HttpError(409, 'Phương thức VNPay đang tạm ngưng.', 'PAYMENT_METHOD_DISABLED')
   if (input.paymentMethod === PaymentMethod.VNPAY && !hasVnpayConfig()) throw new HttpError(503, 'Thanh toán VNPay chưa được cấu hình.', 'VNPAY_NOT_CONFIGURED')
   const expiresAt = new Date(Date.now() + 15 * 60_000)
+  const quoteBooks = await prisma.book.findMany({ where: { id: { in: input.items.map((item) => item.bookId) }, active: true, status: 'ACTIVE' } })
+  if (quoteBooks.length !== input.items.length) throw new HttpError(409, 'Một hoặc nhiều sách không còn được kinh doanh.', 'BOOK_UNAVAILABLE')
+  const quoteBookById = new Map(quoteBooks.map((book) => [book.id, book]))
+  const quoteSubtotalVnd = input.items.reduce((sum, item) => sum + effectiveBookPrice(quoteBookById.get(item.bookId)!) * item.quantity, 0)
+  const shippingQuote = await getShippingQuote({ provider: input.shippingProvider, recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street, subtotalVnd: quoteSubtotalVnd, quantity: input.items.reduce((total, item) => total + item.quantity, 0) })
   const makeOrderNumber = () => `BS-${Date.now().toString().slice(-8)}-${randomInt(100, 999)}`
   let order: Prisma.OrderGetPayload<{ include: { items: true; payment: true; user: { select: { id: true; email: true; fullName: true } } } }>
   try {
@@ -266,8 +271,8 @@ export async function createAdminOrder(input: {
         return sum + effectiveBookPrice(book) * item.quantity
       }, 0)
       if (!Number.isSafeInteger(subtotalVnd) || subtotalVnd <= 0 || subtotalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
-      const shipping = await getShippingQuote({ provider: input.shippingProvider, recipient: input.recipient, phone: input.phone, province: input.province, provinceId: input.provinceId, district: input.district, districtId: input.districtId, ward: input.ward, wardCode: input.wardCode, street: input.street, subtotalVnd, quantity: input.items.reduce((total, item) => total + item.quantity, 0) })
-      const shippingVnd = shipping.shippingFee
+      if (subtotalVnd !== quoteSubtotalVnd) throw new HttpError(409, 'Giá sách vừa thay đổi trong lúc tính phí vận chuyển. Vui lòng thử lại.', 'ORDER_PRICE_CHANGED')
+      const shippingVnd = shippingQuote.shippingFee
       const totalVnd = subtotalVnd + shippingVnd
       if (!Number.isSafeInteger(totalVnd) || totalVnd > 2_147_483_647) throw new HttpError(400, 'Tổng tiền đơn hàng không hợp lệ.', 'INVALID_ORDER_TOTAL')
       const generatedOrderNumber = makeOrderNumber()
@@ -319,10 +324,18 @@ export async function createAdminOrder(input: {
   return order
 }
 
-export async function retryOrderShipment(orderId: string) {
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, shipmentStatus: true, status: true } })
+export async function retryOrderShipment(orderId: string, address: { districtId?: number; wardCode?: string; district?: string; ward?: string } = {}) {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, shipmentStatus: true, shipmentAttemptedAt: true, status: true } })
   if (!order) throw new HttpError(404, 'Order not found.', 'ORDER_NOT_FOUND')
-  if (order.shipmentStatus !== 'FAILED') throw new HttpError(409, 'Only failed shipments can be retried.', 'SHIPMENT_NOT_FAILED')
+  const stalePending = order.shipmentStatus === 'PENDING' && (!order.shipmentAttemptedAt || order.shipmentAttemptedAt.getTime() <= Date.now() - 120_000)
+  if (order.shipmentStatus !== 'FAILED' && !stalePending) throw new HttpError(409, 'Chỉ có thể thử lại vận đơn lỗi hoặc đang bị treo quá 2 phút.', 'SHIPMENT_NOT_RETRYABLE')
+  if (address.districtId !== undefined && address.wardCode) {
+    const stateWhere = order.shipmentStatus === 'FAILED'
+      ? { shipmentStatus: 'FAILED' as const }
+      : { shipmentStatus: 'PENDING' as const, OR: [{ shipmentAttemptedAt: { lt: new Date(Date.now() - 120_000) } }, { shipmentAttemptedAt: null }] }
+    const updated = await prisma.order.updateMany({ where: { id: orderId, status: { not: OrderStatus.CANCELLED }, ...stateWhere }, data: { districtId: address.districtId, wardCode: address.wardCode, ...(address.district ? { district: address.district } : {}), ...(address.ward ? { ward: address.ward } : {}) } })
+    if (updated.count !== 1) throw new HttpError(409, 'Đơn hàng vừa được xử lý bởi tiến trình khác. Hãy tải lại trước khi thử lại.', 'SHIPMENT_RETRY_CONFLICT')
+  }
   await createShippingForOrder(orderId)
   const refreshed = await prisma.order.findUnique({ where: { id: orderId }, include: { user: { select: { email: true } } } })
   if (refreshed?.status === OrderStatus.SHIPPED && refreshed.shipmentStatus === 'CREATED' && refreshed.trackingCode) void sendOrderShippingEmail(refreshed.user.email, refreshed).catch((error) => console.error('Order shipping email failed after shipment retry', error))
