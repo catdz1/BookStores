@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim AS builder
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build?schema=public
@@ -14,7 +14,7 @@ RUN apt-get update \
 COPY src ./src
 RUN npm run build
 
-FROM node:20-bookworm-slim AS runner
+FROM node:22-bookworm-slim AS runner
 ENV NODE_ENV=production \
     PORT=4000
 WORKDIR /app

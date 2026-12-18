@@ -4,7 +4,7 @@ Hướng dẫn build website tĩnh để đưa lên hosting hỗ trợ static as
 
 ## Build
 
-1. Tạo static site dùng Node.js 24 LTS.
+1. Tạo static site dùng Node.js 22 LTS.
 2. Đặt biến build `VITE_API_BASE_URL=https://<api-host>/api/v1`.
 3. Nếu bật Google login, đặt `VITE_GOOGLE_CLIENT_ID` bằng OAuth Client ID đã cấu hình ở backend.
 4. Chạy `npm ci` và `npm run build`; publish thư mục `dist/`.

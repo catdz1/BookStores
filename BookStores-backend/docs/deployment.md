@@ -5,7 +5,7 @@ Tài liệu này mô tả cấu hình cho một dịch vụ Node.js và PostgreS
 ## Chuẩn bị dịch vụ
 
 1. Tạo PostgreSQL 16+ có backup tự động, TLS và quyền riêng cho ứng dụng.
-2. Tạo dịch vụ Node.js dùng Node 24 LTS. Lệnh build: `npm ci && npm run db:generate && npm run build`; lệnh start: `npm start`.
+2. Tạo dịch vụ Node.js dùng Node 22 LTS. Lệnh build: `npm ci && npm run db:generate && npm run build`; lệnh start: `npm start`.
 3. Đặt biến môi trường từ `.env.example` trong secret manager của hosting. Không commit giá trị thật.
 4. Trỏ `DATABASE_URL` tới database managed. Dùng connection pooler nếu hosting yêu cầu; giữ URL tương thích Prisma.
 5. Chạy `npm run db:deploy` trong release step trước khi bật phiên bản ứng dụng mới. Chỉ chạy `npm run db:seed` theo quy trình bootstrap có kiểm soát.
