@@ -30,7 +30,3 @@ Tài liệu này tóm tắt các lớp bảo mật đang được triển khai t
 * Bổ sung xoay vòng (rotate) refresh token mỗi lần làm mới phiên.
 * Chuyển rate limit từ bộ nhớ RAM sang Redis khi mở rộng ngang nhiều instance backend.
 * Kiểm tra thêm *magic bytes* của tệp ảnh upload bên cạnh MIME type từ client.
-
-## Báo lỗi bảo mật
-
-Nếu phát hiện lỗ hổng bảo mật trong repository này, vui lòng không mở public issue kèm chi tiết khai thác. Hãy liên hệ riêng với người quản trị repository qua GitHub.
