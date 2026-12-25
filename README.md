@@ -51,7 +51,7 @@ BookStores/
 └── BookStores-admin/
 ```
 
-Mỗi ứng dụng có `package.json`, lockfile và `.env.example`. Không commit `.env` hoặc thông tin xác thực.
+Mỗi ứng dụng có `package.json`, lockfile và `.env.example`.
 
 ## Cấu hình môi trường
 
